@@ -175,10 +175,10 @@ output/Samurai_InPlace_Roots.blend保存首版23段，Samurai_Defense_Roots.blen
 这些检查不等于所有姿态无穿模。斗笠、前襟/披风在翻滚、深蹲和大幅挥刀时仍有接触/穿插；原模型没有独立逐指动画，左手握柄不能保证每帧严密贴合。
 当前为可玩的单人训练战斗基础：有伤害、碰撞、敌人和防御；不含导航寻路、联网、存档、装备背包、完整关卡或音效/技能特效系统。
 
-刀光首版（2026-10-20）
-玩家与训练对手的四段普攻、重击、蓄力斩均已挂载青白刀光，沿实际BladeBase/BladeTip采样，正常Update/LateUpdate即可显示。独立表现组件为Runtime/SamuraiBladeRibbon.cs；角色Inspector中的各招配置可调整发射窗口、残留时间、强度与刀刃覆盖比例。
-VFX/SamuraiBladeWind.mat为独立材质，共用NaginataCombat/VFX/Shaders/BladeWindRibbon.shader。Editor/SamuraiBladeVfxSetup.cs提供菜单“Katana/Samurai/Effects/Install Blade Wind”，只定向安装两个完整角色Prefab及材质，不重建战斗；从2026-10-21起重复安装只补缺失条目，保留原窗口、强度、覆盖范围和材质。双Prefab追加SprintAttack刀光条目，仅玩家当前具有该动作入口；原六招表现参数保持。
-26/26项手动Play真实Animator采样检查通过，包含30/60/144 Hz下六招18组及连段、打断、复位、禁用、蓄力检查；另已捕获并查看六招正常实时Play画面，首版待用户试玩反馈。外部制作资料在斗笠剑士/动画资源/samurai-vfx/，预览在图片资源/模型预览/samurai-vfx/。动画、模型、伤害、移动配置及旧薙刀效果保持。
+打刀刀光（2026-11-18）
+高、中段普通连段及冲刺/闪避轻击派生使用 VFX/SamuraiBladeWindLight.mat。外形、刀刃覆盖、青蓝金色流纹、热浪与残留时间沿用之前的强击，Light intensity 为 0.88。
+强击、蓄力居合与战技使用 VFX/SamuraiBladeWind.mat。Arc radius multiplier 为 1.22，Trail lifetime multiplier 为 1.30，Outer wisp reach 为 0.29。细丝沿外缘向后弯出，随刀风流动并逐渐断开。前缘贴着出刀位置，扩张发生在后方残影。
+每招的发射窗口及基础寿命、强度、刃长覆盖仍由角色的 SamuraiBladeRibbon / Profiles 控制。装配菜单为 Katana/Samurai/Effects/Install Blade Wind。当前战斗视距的实速动画及强击近景在斗笠剑士/图片资源/模型预览/blade-fringe-20261118/。
 
 蓄力与完美释放（2026-10-20）
 本节保留首轮实现与验证记录。2026-10-23当前玩家操作以前文独立长按槽为准：识别长按后开始计蓄力时间，原版居合专用刀身光，已识别长按的耐力不足不再回退Heavy；未配置架势的旧角色兼容路径保持。

@@ -25,6 +25,7 @@ namespace OCDesign.Samurai
         [SerializeField] Transform bladeBase;
         [SerializeField] Transform bladeTip;
         [SerializeField] Material ribbonMaterial;
+        [SerializeField] Material normalAttackMaterial;
         [SerializeField] AttackProfile[] profiles = new AttackProfile[0];
 
         const int MaxSamples = 72;
@@ -32,16 +33,19 @@ namespace OCDesign.Samurai
         const int CurveSubdivisions = 4;
         const int MaxRows = (MaxSamples - 1) * CurveSubdivisions + 1;
         const float EdgeFadeSeconds = .025f;
+        static readonly int ArcReachId = Shader.PropertyToID("_ArcReach");
+        static readonly int TailDurationId = Shader.PropertyToID("_TailDuration");
+        static readonly int FringeReachId = Shader.PropertyToID("_FringeReach");
 
         struct Sample
         {
             public Vector3 root, tip;
-            public float time, envelope;
+            public float time, envelope, distance;
         }
 
         readonly List<Sample> samples = new List<Sample>(MaxSamples);
         readonly List<Vector3> vertices = new List<Vector3>(MaxRows * (AcrossSegments + 1));
-        readonly List<Vector2> uv = new List<Vector2>(MaxRows * (AcrossSegments + 1));
+        readonly List<Vector4> uv = new List<Vector4>(MaxRows * (AcrossSegments + 1));
         readonly List<Color> colors = new List<Color>(MaxRows * (AcrossSegments + 1));
         readonly List<int> indices = new List<int>((MaxRows - 1) * AcrossSegments * 6);
         SamuraiCombatant subscribedActor;
@@ -53,6 +57,7 @@ namespace OCDesign.Samurai
         float clock, previousClock, previousProgress, previousAnimatorProgress;
         int previousSerial;
         bool hasPrevious;
+        float arcReach, tailDuration, fringeReach;
 
         public bool IsVisible => meshRenderer != null && meshRenderer.enabled && meshRenderer.gameObject.activeInHierarchy;
         public int SampleCount => samples.Count;
@@ -60,7 +65,7 @@ namespace OCDesign.Samurai
             ? (mesh.vertexCount / (AcrossSegments + 1) - 1) * AcrossSegments * 2 : 0;
 
         public void Configure(SamuraiCombatant targetActor, Transform targetBase, Transform targetTip,
-            Material material, AttackProfile[] attackProfiles)
+            Material material, AttackProfile[] attackProfiles, Material normalMaterial = null)
         {
             Unsubscribe();
             ClearTrail();
@@ -68,6 +73,7 @@ namespace OCDesign.Samurai
             bladeBase = targetBase;
             bladeTip = targetTip;
             ribbonMaterial = material;
+            normalAttackMaterial = normalMaterial;
             profiles = attackProfiles ?? new AttackProfile[0];
             if (meshRenderer != null) meshRenderer.sharedMaterial = material;
             if (isActiveAndEnabled) Subscribe();
@@ -100,6 +106,30 @@ namespace OCDesign.Samurai
                 if (entry != null && entry.attack == definition) return entry;
             return null;
         }
+
+        bool UsesNormalTrail(SamuraiActionDefinition attack)
+        {
+            var moves = actor.Profile;
+            var actions = actor.Actions;
+            var stance = actions.CurrentStance;
+            if (!normalAttackMaterial || !moves || attack.isMartialArt || actor.IsFrostMoonAttack
+                || actions.IsFullyChargedAttack || actions.StrongComboIndex >= 0
+                || attack == moves.heavy || attack == moves.charged
+                || (stance && (attack == stance.strongAttack || attack == stance.chargedStrongAttack)))
+                return false;
+            if (actions.ComboIndex >= 0 || attack == moves.sprintAttack || attack == moves.dodgeAttack
+                || attack == moves.dodgeAttackToCombo1 || Contains(moves.combo, attack)) return true;
+            // Direct action requests can play a normal swing without a combo index.
+            if (moves.stances != null)
+                foreach (var entry in moves.stances)
+                    if (entry && entry.attackChains != null)
+                        foreach (var chain in entry.attackChains)
+                            if (Contains(chain?.attacks, attack)) return true;
+            return false;
+        }
+
+        static bool Contains(SamuraiActionDefinition[] attacks, SamuraiActionDefinition attack)
+            => attacks != null && System.Array.IndexOf(attacks, attack) >= 0;
 
         /// <summary>与LateUpdate相同的真实动作采样；手动检查时在Animator求值后调用。</summary>
         public void SampleNow(float deltaSeconds)
@@ -160,7 +190,6 @@ namespace OCDesign.Samurai
             EnsureMesh();
             clock += deltaSeconds;
             Vector3 tip = bladeTip.position;
-            Vector3 root = Vector3.Lerp(tip, bladeBase.position, Mathf.Clamp(profile.bladeCoverage, .2f, 1f));
             Vector3 actorPosition = actor.transform.position;
             bool discontinuity = !hasPrevious || sampledAttack != definition || serial != previousSerial
                 || progress < previousProgress - .001f || animatorProgress < previousAnimatorProgress - .001f
@@ -168,6 +197,16 @@ namespace OCDesign.Samurai
             if (discontinuity)
             {
                 ClearTrail();
+                Material material = UsesNormalTrail(definition) ? normalAttackMaterial : ribbonMaterial;
+                meshRenderer.sharedMaterial = material;
+                arcReach = material.HasProperty(ArcReachId) ? material.GetFloat(ArcReachId) : 1f;
+                tailDuration = material.HasProperty(TailDurationId) ? material.GetFloat(TailDurationId) : 1f;
+                fringeReach = material.HasProperty(FringeReachId) ? material.GetFloat(FringeReachId) : 0f;
+            }
+            float coverage = Mathf.Clamp(profile.bladeCoverage, .2f, 1f);
+            Vector3 root = Vector3.Lerp(tip, bladeBase.position, coverage);
+            if (!hasPrevious)
+            {
                 // 从当前真实刀位重新起笔，绝不把旧位置接到复位/换招后的端点。
                 hasPrevious = true;
                 previousRoot = root;
@@ -176,7 +215,7 @@ namespace OCDesign.Samurai
                 previousProgress = progress;
             }
 
-            float lifetime = Mathf.Clamp(profile.lifetime, .04f, .3f);
+            float lifetime = Mathf.Clamp(profile.lifetime, .04f, .3f) * Mathf.Clamp(tailDuration, 1f, 1.6f);
             float fade = Mathf.Min(EdgeFadeSeconds / definition.Duration, (window.y - window.x) * .25f);
             if (progress > previousProgress + .000001f && progress >= window.x && previousProgress <= window.y)
             {
@@ -213,8 +252,15 @@ namespace OCDesign.Samurai
             float p = Mathf.Lerp(previousProgress, progress, fraction);
             float envelope = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(window.x, window.x + fade, p))
                 * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(window.y - fade, window.y, p)));
+            Vector3 tipPoint = basePoint + direction;
+            float distance = 0f;
+            if (samples.Count > 0)
+            {
+                Sample last = samples[samples.Count - 1];
+                distance = last.distance + Vector3.Distance(last.tip, tipPoint);
+            }
             if (samples.Count == MaxSamples) samples.RemoveAt(0);
-            samples.Add(new Sample { root = basePoint, tip = basePoint + direction,
+            samples.Add(new Sample { root = basePoint, tip = tipPoint, distance = distance,
                 time = Mathf.Lerp(previousClock, clock, fraction), envelope = envelope });
         }
 
@@ -236,14 +282,18 @@ namespace OCDesign.Samurai
                 Vector3 root = Curve(a.root, b.root, c.root, d.root, t);
                 Vector3 tip = Curve(a.tip, b.tip, c.tip, d.tip, t);
                 float age = Mathf.Clamp01((clock - Mathf.Lerp(b.time, c.time, t)) / lifetime);
+                float distance = Mathf.Lerp(b.distance, c.distance, t);
+                // The leading edge meets the blade. Expansion develops behind it.
+                float expansion = Mathf.SmoothStep(1f, arcReach, age / .22f);
+                Vector3 blade = (tip - root) * expansion;
                 float alpha = Mathf.Pow(1f - age, 1.15f)
                     * Mathf.Lerp(b.envelope, c.envelope, t) * Mathf.Clamp01(strength);
                 for (int j = 0; j <= AcrossSegments; j++)
                 {
-                    float across = j / (float)AcrossSegments;
-                    vertices.Add(worldToLocal.MultiplyPoint3x4(Vector3.Lerp(root, tip, across)));
-                    // 与共用BladeWindRibbon Shader契约一致：UV.x为年龄，UV.y为刀根到刀尖。
-                    uv.Add(new Vector2(age, across));
+                    float across = (j / (float)AcrossSegments) * (1f + fringeReach);
+                    vertices.Add(worldToLocal.MultiplyPoint3x4(root + blade * across));
+                    // Span above one reserves space for wisps outside the stroke. Z tracks the real tip.
+                    uv.Add(new Vector4(age, across, distance, clock));
                     colors.Add(new Color(brightness, brightness, brightness, Mathf.Clamp01(alpha)));
                     if (row == 0 || j == AcrossSegments) continue;
                     int k = row * (AcrossSegments + 1) + j;

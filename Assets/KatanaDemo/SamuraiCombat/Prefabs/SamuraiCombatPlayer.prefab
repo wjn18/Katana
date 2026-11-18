@@ -2102,6 +2102,7 @@ MonoBehaviour:
   bladeBase: {fileID: 6260712255824697640}
   bladeTip: {fileID: 1352119909172837965}
   ribbonMaterial: {fileID: 2100000, guid: fed8b4e1886c30a418b44130bae79af2, type: 2}
+  normalAttackMaterial: {fileID: 2100000, guid: 9cb74e6294344caf9b76bed1c5560498, type: 2}
   profiles:
   - attack: {fileID: 11400000, guid: 58b29f1d81a38a14c8679e3ffb84c5fe, type: 2}
     emissionWindow: {x: 0.099999994, y: 0.355}

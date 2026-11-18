@@ -10,32 +10,35 @@ namespace OCDesign.EditorTools
     public static class SamuraiBladeVfxSetup
     {
         public const string MaterialPath = SamuraiCombatSetup.Root + "/VFX/SamuraiBladeWind.mat";
-        const string SourceMaterial = "Assets/KatanaDemo/NaginataCombat/VFX/Attack01BladeWind.mat";
+        const string VfxPath = SamuraiCombatSetup.Root + "/VFX/";
 
         [MenuItem("Katana/Samurai/Effects/Install Blade Wind")]
         public static void Install()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("请在 Edit 模式装配刀光。");
-            var source = AssetDatabase.LoadAssetAtPath<Material>(SourceMaterial);
-            if (!source || !source.shader || ShaderUtil.ShaderHasError(source.shader))
-                throw new InvalidOperationException("薙刀刀光材质或共享 Shader 不可用。");
             string folder = SamuraiCombatSetup.Root + "/VFX";
             if (!AssetDatabase.IsValidFolder(folder))
                 AssetDatabase.CreateFolder(SamuraiCombatSetup.Root, "VFX");
             var material = AssetDatabase.LoadAssetAtPath<Material>(MaterialPath);
             if (!material)
             {
-                material = new Material(source) { name = "SamuraiBladeWind" };
-                material.SetFloat("_EdgeWidth", .045f);
+                var shader = AssetDatabase.LoadAssetAtPath<Shader>(VfxPath + "Shaders/SamuraiBladeWind.shader");
+                var grain = AssetDatabase.LoadAssetAtPath<Texture2D>(VfxPath + "SamuraiBladeGrain.png");
+                if (!shader || !grain || ShaderUtil.ShaderHasError(shader))
+                    throw new InvalidOperationException("缺少打刀刀光 Shader 或流纹贴图。");
+                material = new Material(shader) { name = "SamuraiBladeWind" };
+                material.SetTexture("_GrainTex", grain);
                 AssetDatabase.CreateAsset(material, MaterialPath);
             }
-            InstallActor(SamuraiCombatSetup.PlayerPath, material);
-            InstallActor(SamuraiCombatSetup.EnemyPath, material);
+            var normalMaterial = AssetDatabase.LoadAssetAtPath<Material>(VfxPath + "SamuraiBladeWindLight.mat");
+            if (!normalMaterial) throw new InvalidOperationException("缺少普通攻击刀光材质 SamuraiBladeWindLight。");
+            InstallActor(SamuraiCombatSetup.PlayerPath, material, normalMaterial);
+            InstallActor(SamuraiCombatSetup.EnemyPath, material, normalMaterial);
             AssetDatabase.SaveAssetIfDirty(material);
         }
 
-        static void InstallActor(string path, Material material)
+        static void InstallActor(string path, Material material, Material normalMaterial)
         {
             GameObject contents = PrefabUtility.LoadPrefabContents(path);
             try
@@ -60,12 +63,19 @@ namespace OCDesign.EditorTools
                 if (!effect)
                 {
                     effect = contents.AddComponent<SamuraiBladeRibbon>();
-                    effect.Configure(actor, bladeBase, bladeTip, material, profiles.ToArray());
+                    effect.Configure(actor, bladeBase, bladeTip, material, profiles.ToArray(), normalMaterial);
                     changed = true;
                 }
                 else
                     foreach (var profile in profiles)
                         changed |= EnsureAttackProfile(effect, profile.attack, profile.lifetime, profile.strength, profile.bladeCoverage);
+                var ribbon = new SerializedObject(effect);
+                var light = ribbon.FindProperty("normalAttackMaterial");
+                if (!light.objectReferenceValue)
+                {
+                    light.objectReferenceValue = normalMaterial;
+                    changed |= ribbon.ApplyModifiedPropertiesWithoutUndo();
+                }
                 if (changed) PrefabUtility.SaveAsPrefabAsset(contents, path);
             }
             finally { PrefabUtility.UnloadPrefabContents(contents); }
