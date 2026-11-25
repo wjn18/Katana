@@ -183,7 +183,7 @@ output/Samurai_InPlace_Roots.blend保存首版23段，Samurai_Defense_Roots.blen
 蓄力与完美释放（2026-10-20）
 本节保留首轮实现与验证记录。2026-10-23当前玩家操作以前文独立长按槽为准：识别长按后开始计蓄力时间，原版居合专用刀身光，已识别长按的耐力不足不再回退Heavy；未配置架势的旧角色兼容路径保持。
 按住右键时刀身逐渐变亮，1.5秒满蓄后以3.5 Hz柔和脉冲闪烁；满蓄后的0.25秒窗口内进一步强化。当前有效时间为[1.5,1.75)秒，只出现一次，继续持有不会刷新。窗口内松开且有足够耐力成功释放Charged，生命伤害由65变为130，耐力伤害不变；窗口外满蓄释放仍为65，耐力不足回退Heavy不触发暴击。提前释放和直接请求Charged同样不触发完美释放。
-窗口提示为“PERFECT RELEASE - 2X DAMAGE”，暴击攻击提示为“CRITICAL x2”。玩家暴击释放时出现0.5秒蓝紫屏幕裂纹，无黑底，边缘压暗参数edgeDarkening为0.065；普通释放不显示屏幕裂纹。
+窗口提示为“PERFECT RELEASE - 2X DAMAGE”，暴击攻击提示为“CRITICAL x2”。完美松手时，墨蓝笔锋从画面边缘向内收束。紧接着，断续的金色冲纹向外扩开，浅青余波和碎金随后淡去，全程约0.5秒。屏幕中央留给刀弧和命中跳字。普通满蓄只播放原有的挥刀与命中反馈。
 Runtime/SamuraiChargeBladeGlow.cs负责双Prefab刀身光，Runtime/SamuraiCriticalScreenFlash.cs仅挂在玩家上；材质分别为VFX/SamuraiChargeBlade.mat与VFX/SamuraiCriticalScreen.mat。Profile中的chargeCriticalWindowSeconds与chargeCriticalDamageMultiplier控制窗口和倍率。Editor/SamuraiChargeVfxSetup.cs菜单“Katana/Samurai/Effects/Install Charge Effects”定向装配，保留已有刀光和战斗参数，不重建战斗。
 本轮57/57项检查分为42项核心与15项表现；核心包含边界、30/60/144 Hz、耐力回退、中断复位及倍率不继承，伤害检查以合成端点执行真实PhysX与ReceiveHit，不能当作完整动画命中全流程验证。正常Update实时截图已查看。外部说明与报告位于斗笠剑士/动画资源/samurai-charge-vfx/；图片及用户参考位于图片资源/模型预览/samurai-charge-vfx/。
 

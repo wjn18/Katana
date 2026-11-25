@@ -4,7 +4,7 @@ using UnityEngine.UI;
 namespace OCDesign.Samurai
 {
     /// <summary>
-    /// 玩家完美蓄力释放时的短暂屏幕裂纹。只订阅出招事件，不参与伤害或输入。
+    /// 完美居合松手时，画面外围先收拢墨蓝笔锋，再向外散开金纹与碎箔。
     /// Canvas和材质只在运行时生成，禁用时销毁，不写入Prefab。
     /// </summary>
     [DisallowMultipleComponent]
@@ -20,8 +20,11 @@ namespace OCDesign.Samurai
         static readonly int ProgressId = Shader.PropertyToID("_Progress");
         static readonly int StrengthId = Shader.PropertyToID("_Strength");
         static readonly int AspectId = Shader.PropertyToID("_Aspect");
+        static readonly int SweepDirectionId = Shader.PropertyToID("_SweepDirection");
         static readonly int SeedId = Shader.PropertyToID("_Seed");
         static readonly int EdgeDarkeningId = Shader.PropertyToID("_EdgeDarkening");
+        // 居合主挥段从右胯向左下掠过，取自玩家刀尖在角色局部空间的位移方向。
+        static readonly Vector3 LocalDrawDirection = new Vector3(-1f, -.25f, -.12f);
 
         SamuraiCombatant subscribedActor;
         GameObject canvasObject;
@@ -95,6 +98,14 @@ namespace OCDesign.Samurai
             elapsed = 0f;
             playing = true;
             overlay.enabled = true;
+            // 在松手时锁定走向，使后续突进和命中震屏不会扭动画面两侧的笔触。
+            var view = Camera.main;
+            Vector3 draw = view ? view.transform.InverseTransformDirection(
+                actor.transform.TransformDirection(LocalDrawDirection)) : LocalDrawDirection;
+            Vector2 direction = new Vector2(draw.x, draw.y);
+            if (direction.sqrMagnitude < .01f) direction = Vector2.down;
+            direction.Normalize();
+            runtimeMaterial.SetVector(SweepDirectionId, new Vector4(direction.x, direction.y, 0f, 0f));
             runtimeMaterial.SetFloat(SeedId, (flashSerial % 127) * 1.379f + 4.17f);
             UpdateMaterial();
         }
@@ -146,7 +157,7 @@ namespace OCDesign.Samurai
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = canvasSortingOrder;
             canvas.pixelPerfect = false;
-            var imageObject = new GameObject("Lightning cracks", typeof(RectTransform), typeof(CanvasRenderer), typeof(RawImage));
+            var imageObject = new GameObject("Blade sweep", typeof(RectTransform), typeof(CanvasRenderer), typeof(RawImage));
             imageObject.hideFlags = HideFlags.DontSave;
             imageObject.layer = 5;
             imageObject.transform.SetParent(canvasObject.transform, false);
@@ -166,13 +177,14 @@ namespace OCDesign.Samurai
 
         void UpdateMaterial()
         {
-            if (runtimeMaterial == null) return;
+            if (runtimeMaterial == null || canvas == null) return;
             runtimeMaterial.SetFloat(ProgressId, FlashProgress);
             runtimeMaterial.SetFloat(StrengthId, Finite(strength) ? Mathf.Clamp(strength, 0f, 1.5f) : 1f);
-            runtimeMaterial.SetFloat(AspectId, Mathf.Max(.25f, Screen.width / (float)Mathf.Max(1, Screen.height)));
+            Rect viewport = canvas.pixelRect;
+            runtimeMaterial.SetFloat(AspectId, Mathf.Max(.25f, viewport.width / Mathf.Max(1f, viewport.height)));
             runtimeMaterial.SetFloat(EdgeDarkeningId,
                 Finite(edgeDarkening) ? Mathf.Clamp(edgeDarkening, 0f, .15f) : .065f);
-            if (canvas != null) canvas.sortingOrder = canvasSortingOrder;
+            canvas.sortingOrder = canvasSortingOrder;
         }
 
         void ReleaseRuntimeObjects()

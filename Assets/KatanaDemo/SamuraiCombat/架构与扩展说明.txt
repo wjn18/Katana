@@ -203,7 +203,7 @@ Runtime/SamuraiBladeRibbon.cs只读取SamuraiCombatant动作状态、Animator进
 
 SamuraiActionController以Charge状态经过时间判定一次性窗口；当前chargeSeconds=1.5、chargeCriticalWindowSeconds=0.25，范围[1.5,1.75)。仅在窗口内松开、确实选择charged且成功提交时锁定IsCriticalAttack与AttackDamageMultiplier；chargeCriticalDamageMultiplier默认2。早放、超时、耐力不足回退heavy或直接TryStartAttack均不暴击。Enter/中断/死亡/复位清除快照，SamuraiWeaponAttack.BeginSwing保存本招倍率，仅乘生命Damage，不修改共享ActionDefinition或耐力伤害；当前Charged为65→130。
 ISamuraiActionView与SamuraiCombatant公开ChargeElapsedSeconds、IsChargeCriticalWindowOpen、IsCriticalAttack、AttackDamageMultiplier。SamuraiCombatant.CriticalAttackStarted在ActiveAction、攻击序号和武器倍率快照就绪后每招触发一次；StateChanged发生较早，继续用于清理表现，不用于读取新攻击最终快照。
-独立SamuraiChargeBladeGlow在双Prefab实际刀身上显示渐亮、满蓄3.5 Hz柔和脉冲及窗口强化；SamuraiCriticalScreenFlash仅订阅玩家完美释放事件，显示0.5秒蓝紫屏幕裂纹（edgeDarkening=0.065，无黑底）。HUD提示“PERFECT RELEASE - 2X DAMAGE”和“CRITICAL x2”。独立材质为VFX/SamuraiChargeBlade.mat、VFX/SamuraiCriticalScreen.mat。Editor/SamuraiChargeVfxSetup.cs提供“Katana/Samurai/Effects/Install Charge Effects”，只装配相关组件并保存新增参数，保留前轮刀光参数，不重建战斗。
+SamuraiChargeBladeGlow在双Prefab实际刀身上显示渐亮、满蓄3.5 Hz柔和脉冲及窗口强化。玩家的SamuraiCriticalScreenFlash在完美释放时锁定主挥段的屏幕方向，以缩放时间推进0.5秒。SamuraiCriticalScreen.shader在画面外围先画向内收束的墨锋，再向外推出断续金纹、浅青余波和两批碎箔。主挥方向轻微错开两侧的起势时间。VFX/SamuraiCriticalScreen.mat与强击刀光共用SamuraiBladeGrain.png和青蓝、金色调色。edgeDarkening控制收束时外围的淡墨底色，默认0.065。HUD提示“PERFECT RELEASE - 2X DAMAGE”和“CRITICAL x2”。刀身材质为VFX/SamuraiChargeBlade.mat。定向装配菜单为“Katana/Samurai/Effects/Install Charge Effects”。
 外部任务为斗笠剑士/动画资源/samurai-charge-vfx/，预览及用户参考在图片资源/模型预览/samurai-charge-vfx/。42核心与15表现检查通过；核心伤害使用合成端点的真实PhysX/ReceiveHit，不等同完整动画命中全流程。正常Update实时截图已查看，证据分别保存为analysis/charge_validation.json、visual_state_validation.json、live_charge_capture.json。
 
 十一、命中停顿与冲刺镜头（2026-10-20）

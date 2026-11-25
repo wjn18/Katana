@@ -48,7 +48,7 @@ namespace OCDesign.EditorTools
             if (EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("请先退出 Play。");
             var glow = Material(GlowMaterialPath, "KatanaDemo/VFX/SamuraiChargeBlade");
-            var screen = Material(ScreenMaterialPath, "OC Design/Samurai/Critical Screen Cracks");
+            var screen = Material(ScreenMaterialPath, "OC Design/Samurai/Critical Blade Sweep");
             InstallActor(SamuraiCombatSetup.PlayerPath, glow, screen, true);
             InstallActor(SamuraiCombatSetup.EnemyPath, glow, screen, false);
             InstallWind();

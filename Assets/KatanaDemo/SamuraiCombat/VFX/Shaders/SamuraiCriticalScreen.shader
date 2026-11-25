@@ -1,25 +1,22 @@
-Shader "OC Design/Samurai/Critical Screen Cracks"
+Shader "OC Design/Samurai/Critical Blade Sweep"
 {
     Properties
     {
         [PerRendererData] _MainTex ("UI Texture", 2D) = "white" {}
-        _CoreColor ("Ice White Core", Color) = (.78, .96, 1, 1)
-        _GlowColor ("Blue Violet Glow", Color) = (.24, .44, 1, 1)
-        _Progress ("Flash Progress", Range(0, 1)) = 0
+        [NoScaleOffset] _GrainTex ("Blade flow / filaments / erosion", 2D) = "gray" {}
+        [HDR] _BodyColor ("Ink blue", Color) = (.035, .43, .84, .39)
+        [HDR] _EdgeColor ("Cool reflection", Color) = (.12, 1.65, 2.25, .93)
+        [HDR] _GoldColor ("Gold leaf", Color) = (2.9, 1.25, .16, 1)
+        _Progress ("Release progress", Range(0, 1)) = 0
         _Strength ("Strength", Range(0, 1.5)) = 1
-        _Aspect ("Screen Aspect", Float) = 1.777778
-        _Seed ("Pattern Seed", Float) = 4.17
-        _EdgeDarkening ("Edge Darkening", Range(0, .15)) = .065
+        _Aspect ("Screen aspect", Float) = 1.777778
+        _SweepDirection ("Draw direction on screen", Vector) = (-.97, -.24, 0, 0)
+        _Seed ("Grain offset", Float) = 4.17
+        _EdgeDarkening ("Peripheral ink wash", Range(0, .15)) = .065
     }
     SubShader
     {
-        Tags
-        {
-            "Queue"="Overlay"
-            "RenderType"="Transparent"
-            "IgnoreProjector"="True"
-            "CanUseSpriteAtlas"="False"
-        }
+        Tags { "Queue"="Overlay" "RenderType"="Transparent" "IgnoreProjector"="True" "CanUseSpriteAtlas"="False" }
         Cull Off
         ZWrite Off
         ZTest Always
@@ -28,135 +25,179 @@ Shader "OC Design/Samurai/Critical Screen Cracks"
 
         Pass
         {
-            Name "CriticalScreenCracks"
+            Name "CriticalBladeSweep"
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.0
             #include "UnityCG.cginc"
 
-            struct appdata
-            {
-                float4 vertex : POSITION;
-                float2 uv : TEXCOORD0;
-                fixed4 color : COLOR;
-            };
-            struct v2f
-            {
-                float4 vertex : SV_POSITION;
-                float2 uv : TEXCOORD0;
-                fixed4 color : COLOR;
-            };
-
-            float4 _CoreColor, _GlowColor;
+            struct Attributes { float4 vertex : POSITION; float2 uv : TEXCOORD0; half4 color : COLOR; };
+            struct Varyings { float4 position : SV_POSITION; float2 uv : TEXCOORD0; half4 color : COLOR; };
+            sampler2D _GrainTex;
+            half4 _BodyColor, _EdgeColor, _GoldColor;
+            float4 _SweepDirection;
             float _Progress, _Strength, _Aspect, _Seed, _EdgeDarkening;
+            static const float Tau = 6.2831853;
 
-            v2f vert(appdata v)
+            Varyings vert(Attributes input)
             {
-                v2f o;
-                o.vertex = UnityObjectToClipPos(v.vertex);
-                o.uv = v.uv;
-                o.color = v.color;
-                return o;
+                Varyings output;
+                output.position = UnityObjectToClipPos(input.vertex);
+                output.uv = input.uv;
+                output.color = input.color;
+                return output;
             }
 
-            float hash11(float p)
+            float hash(float value)
             {
-                p = frac(p * .1031);
-                p *= p + 33.33;
-                return frac(p * (p + p));
+                value = frac(value * .1031);
+                value *= value + 33.33;
+                return frac(value * (value + value));
             }
 
-            float nodeOffset(float index, float seed, float amplitude)
+            float band(float distance, float width, float aa)
             {
-                // 固定一帧图案，整次播放不重新随机；只展开与消散，不连续频闪。
-                return (hash11(index * 7.173 + seed) * 2 - 1) * amplitude;
+                return 1 - smoothstep(max(0, width - aa), width + aa, abs(distance));
             }
 
-            float segmentDistance(float2 p, float2 a, float2 b)
+            void over(inout half4 result, half3 tint, float opacity)
             {
-                float2 ab = b - a;
-                float t = saturate(dot(p - a, ab) / max(dot(ab, ab), .000001));
-                return length(p - a - t * ab);
+                half alpha = saturate(opacity);
+                result = half4(tint * alpha, alpha) + (1 - alpha) * result;
             }
 
-            float2 crack(float2 uv, float2 start, float2 finish, float seed,
-                float amplitude, float width, float reveal)
+            // Each patch has a broad dry brush and a narrow split that closes towards its tip.
+            float2 inkBrushes(float radius, float turn, float pull, float seed, float aa, float3 grain)
             {
-                float2 metric = float2(_Aspect, 1);
-                float2 ab = (finish - start) * metric;
-                float lengthAB = length(ab);
-                float2 tangent = ab / max(lengthAB, .0001);
-                float2 normal = float2(-tangent.y, tangent.x);
-                float2 relative = (uv - start) * metric;
-                float2 p = float2(dot(relative, tangent), dot(relative, normal));
-                if (p.x < -.025 || p.x > lengthAB + .025 || abs(p.y) > amplitude + .035)
-                    return 0;
-
-                const float segments = 13;
-                float stepLength = lengthAB / segments;
-                float node = clamp(floor(p.x / stepLength), 0, segments - 1);
-                float d = 10;
-                // 邻段距离让折角连续；每条只求所在段及两侧，无整条逐段遍历。
-                [unroll] for (int j = -1; j <= 1; j++)
-                {
-                    float n = clamp(node + j, 0, segments - 1);
-                    float2 a = float2(n * stepLength, nodeOffset(n, seed, amplitude));
-                    float2 b = float2((n + 1) * stepLength, nodeOffset(n + 1, seed, amplitude));
-                    d = min(d, segmentDistance(p, a, b));
-                }
-                float progressAlong = saturate(p.x / max(lengthAB, .001));
-                float growth = 1 - smoothstep(reveal, reveal + .08, progressAlong);
-                float endpoint = smoothstep(-.015, .015, p.x)
-                    * (1 - smoothstep(lengthAB - .015, lengthAB + .015, p.x));
-                float aa = max(fwidth(d), .0002);
-                float core = 1 - smoothstep(width, width + aa * 1.2, d);
-                float halo = exp2(-d * d / max(width * width * 20, .000001));
-                return float2(core, halo * .46) * growth * endpoint;
+                const float count = 32;
+                float phase = frac(turn + seed + .012 * (radius - .8)) * count;
+                float cell = floor(phase);
+                float size = hash(cell + seed * 37);
+                float lean = hash(cell + 12.71) - .5;
+                float tip = lerp(1.23 + .13 * size, .52 + .37 * size, pull);
+                float depth = smoothstep(tip, tip + .53, radius);
+                float width = (.018 + .245 * depth) * lerp(.56, 1.38, hash(cell + 4.17));
+                float center = .5 + lean * (.24 + .37 * depth) + .034 * (grain.r - .5);
+                float x = frac(phase) - center;
+                float angularAA = aa * count / (Tau * max(radius, .3));
+                float main = band(x, width, angularAA);
+                float split = band(x + .11 + .24 * depth, width * .24, angularAA);
+                float tipFade = smoothstep(tip, tip + .09, radius);
+                float3 bristles = tex2D(_GrainTex, float2(radius * 2.6 - pull * .12 + size, x * 1.75 + size)).rgb;
+                float dry = lerp(.36, 1, smoothstep(.16, .60, bristles.b)) * (1 - .65 * bristles.g * depth);
+                float ink = max(main, split * .83) * dry * tipFade;
+                float glint = band(x - width * .60, .015 + width * .09, angularAA)
+                    * smoothstep(.31, .70, grain.r) * tipFade;
+                return float2(ink, glint);
             }
 
-            half4 frag(v2f i) : SV_Target
+            // Narrow folded flakes leave the opening wave. Position and facing stay continuous as they travel.
+            float2 goldFlakes(float radius, float turn, float t, float count, float seed, float scale, float aa)
             {
+                float phase = frac(turn + seed) * count;
+                float cell = floor(phase);
+                float a = hash(cell + seed * 41);
+                float b = hash(cell + seed * 23 + 5.9);
+                float life = saturate((t - lerp(.55, .32, scale) - .15 * a) / (.43 + .13 * b));
+                float travel = life * (1.35 - .35 * life);
+                float center = .32 + .35 * b + (a - .5) * .29 * travel;
+                float tangent = (frac(phase) - center) * (Tau / count) * radius;
+                float radial = radius - (.55 + .23 * b + (.30 + .39 * a) * travel);
+                float fold = tangent - radial * ((a - .5) * 2.0 + .42 * life);
+                float length = (.026 + .043 * b) * scale * (1 - .40 * life);
+                float width = (.007 + .014 * a) * scale;
+                float diamond = max(radial, -.63 * radial) / length + abs(fold) / width;
+                float feather = min(.75, aa / width);
+                float leaf = (1 - smoothstep(1 - feather, 1 + feather, diamond))
+                    * smoothstep(0, .15, life) * (1 - smoothstep(.63, 1, life));
+                return float2(leaf, leaf * smoothstep(-aa, aa, fold));
+            }
+
+            // A sweep of broken foil has pressure at its root, a pinched tip, and a gap before the next mark.
+            float2 brokenArcs(float turn, float seed, float count)
+            {
+                float warped = turn + .024 * sin(Tau * turn * 2 + seed * 4) + .008 * sin(Tau * turn * 5);
+                float phase = frac(warped + seed) * count;
+                float cell = floor(phase);
+                float start = .045 + .18 * hash(cell + seed * 19);
+                float end = .60 + .33 * hash(cell + seed * 13 + 8);
+                float s = saturate((frac(phase) - start) / (end - start));
+                float mark = smoothstep(0, .11, s) * (1 - smoothstep(.83, 1, s));
+                float pressure = smoothstep(0, .24, s) * (1 - smoothstep(.23, .96, s));
+                return float2(mark, pressure);
+            }
+
+            half4 frag(Varyings input) : SV_Target
+            {
+                float2 uv = input.uv;
+                float2 frame = (uv - float2(.5, .49)) * 2;
+                float radius = length(frame);
+                float aa = max(.0006, max(fwidth(frame.x), fwidth(frame.y)));
                 float t = saturate(_Progress);
-                float rise = smoothstep(0, .075, t);
-                float fade = 1 - smoothstep(.23, 1, t);
-                float envelope = rise * fade * max(0, _Strength);
-                float reveal = saturate(t / .16) * 1.12;
-                float seed = _Seed;
-                float2 uv = i.uv;
-                float2 lines = 0;
+                float edgeX = min(uv.x, 1 - uv.x);
+                float upperHUD = smoothstep(.74, .85, uv.y) * (1 - smoothstep(.32, .44, edgeX));
+                float lowerHUD = (1 - smoothstep(.13, .27, uv.y)) * smoothstep(.72, .84, uv.x);
+                float mask = smoothstep(.44, .62, radius) * (1 - upperHUD) * (1 - lowerHUD)
+                    * saturate(input.color.a) * _Strength;
+                if (mask <= 0 || t <= 0 || t >= 1) return 0;
 
-                // 大斜裂贯穿屏幕，中间保留角色可读区域；外围碎裂与淡紫次级裂纹呼应参考。
-                lines += crack(uv, float2(-.05,.27), float2(1.05,.85), seed+2, .026, .00115, reveal);
-                lines += crack(uv, float2(-.07,.70), float2(1.06,.93), seed+11, .018, .00085, reveal);
-                lines += crack(uv, float2(-.06,.12), float2(1.08,.34), seed+23, .033, .00110, reveal);
-                lines += crack(uv, float2(.18,-.08), float2(.12,.72), seed+37, .020, .00080, reveal);
-                lines += crack(uv, float2(.76,-.05), float2(1.03,.66), seed+51, .025, .00095, reveal);
-                lines += crack(uv, float2(.63,1.05), float2(.92,.49), seed+71, .018, .00070, reveal);
-                // 短分叉比主裂纹更细、更暗，不形成满屏密集蜘蛛网。
-                lines += crack(uv, float2(.20,.39), float2(.03,.57), seed+83, .014, .00065, reveal) * .65;
-                lines += crack(uv, float2(.71,.69), float2(.93,.55), seed+97, .013, .00065, reveal) * .65;
-                lines += crack(uv, float2(.58,.26), float2(.40,.07), seed+109, .018, .00065, reveal) * .55;
+                float turn = frac(atan2(frame.y, frame.x) / Tau + .5);
+                float seed = frac(_Seed * .217);
+                float2 ray = normalize(float2(frame.x * _Aspect, frame.y));
+                float forward = .5 + .5 * dot(ray, _SweepDirection.xy);
+                // Integer angular repeats keep the grain continuous where the polar coordinates wrap.
+                float3 grain = tex2D(_GrainTex, float2(turn * 5 + seed, radius * .84 + seed)).rgb;
+                float3 pigment = tex2D(_GrainTex, float2(turn * 3 - seed, .41 + .18 * sin(Tau * turn * 2))).rgb;
+                half3 ink = _BodyColor.rgb * half3(.36, .12, .15);
+                half3 cyan = _EdgeColor.rgb / max(1, max(_EdgeColor.r, max(_EdgeColor.g, _EdgeColor.b)));
+                half3 gold = _GoldColor.rgb / max(1, max(_GoldColor.r, max(_GoldColor.g, _GoldColor.b)));
+                gold.g = lerp(gold.g, gold.r, .46);
+                half3 ivory = lerp(gold, half3(1, .97, .78), .55);
+                half4 result = 0;
 
-                float2 centered = (uv - .5) * float2(_Aspect, 1);
-                float centerReadability = lerp(.25, 1, smoothstep(.11, .40, length(centered)));
-                // 上方两角是训练场生命/耐力HUD；即使Overlay晚于IMGUI也避免亮线盖住文字。
-                float cornerX = 1 - smoothstep(.23, .38, min(uv.x, 1-uv.x));
-                float topProtection = 1 - .94 * cornerX * smoothstep(.67, .83, uv.y);
-                float protection = centerReadability * topProtection;
-                float core = saturate(lines.x) * envelope * protection;
-                float halo = saturate(lines.y) * envelope * protection;
-                float kick = exp2(-t * 23) * rise * .055 * _Strength;
-                float edge = smoothstep(.32, .82, length(centered));
-                float darkAlpha = saturate(_EdgeDarkening) * edge * envelope * topProtection;
-                float3 glowColor = lerp(_GlowColor.rgb, float3(.45,.35,1), saturate(.65-uv.y) * .5);
-                float3 light = _CoreColor.rgb * core * 1.12 + glowColor * halo
-                    + float3(.20,.42,.8) * kick;
-                // 预乘输出：裂纹加亮，只有轻量边缘压暗；不存在全屏黑底或不透明面片。
-                float alpha = saturate(core * .34 + halo * .10 + darkAlpha);
-                return half4(light * i.color.rgb, alpha * i.color.a);
+                float inkTime = t - .035 * forward;
+                float pull = smoothstep(-.04, .23, inkTime) * (1 - smoothstep(.28, .52, inkTime));
+                float gather = smoothstep(0, .095, inkTime) * (1 - smoothstep(.235, .45, inkTime));
+                float2 brush = inkBrushes(radius, turn, pull, seed, aa, grain);
+                over(result, ink, gather * _EdgeDarkening * smoothstep(.73, 1.25, radius));
+                over(result, ink, brush.x * gather * (.62 + .28 * _BodyColor.a));
+                over(result, cyan, brush.y * gather * .54 * _EdgeColor.a);
+
+                // A ragged gold rim travels outwards; a thinner, cooler impression follows in the gaps.
+                float wave = saturate((t - .265 - .038 * forward) / .52);
+                float waveOpacity = smoothstep(0, .13, wave) * (1 - smoothstep(.77, 1, wave));
+                float uneven = .047 * sin(Tau * turn * 3 + seed * 5) + .019 * sin(Tau * turn * 7 - seed * 3)
+                    + (pigment.r - .5) * .052;
+                float crest = lerp(.51, 1.42, 1 - (1 - wave) * (1 - wave)) + uneven;
+                float distance = radius - crest;
+                float2 arc = brokenArcs(turn, seed, 9);
+                float3 foil = tex2D(_GrainTex, float2(turn * 11 + seed, distance * 7 + seed)).rgb;
+                float rimWidth = .004 + arc.y * (.009 + .019 * pigment.r);
+                float breaks = arc.x * lerp(.22, 1, smoothstep(.16, .55, foil.b)) * waveOpacity;
+                float rim = band(distance + (foil.r - .5) * .011, rimWidth * .62, aa) * breaks;
+                float shoulder = band(distance + rimWidth * .76, rimWidth * 1.55, aa) * breaks;
+                over(result, ink, shoulder * .61);
+                over(result, gold, shoulder * .94 * _GoldColor.a);
+                over(result, ivory, rim * .95 * _GoldColor.a);
+
+                float echo = saturate((t - .43 - .027 * forward) / .49);
+                float echoRadius = lerp(.65, 1.33, echo * (1.33 - .33 * echo)) + uneven * .76;
+                float2 echoMark = brokenArcs(turn, frac(seed + .41), 12);
+                float echoArc = band(radius - echoRadius, .004 + .009 * echoMark.y, aa) * echoMark.x
+                    * smoothstep(0, .15, echo) * (1 - smoothstep(.57, 1, echo));
+                over(result, lerp(cyan, half3(.91, 1, .96), .50), echoArc * .80 * _EdgeColor.a);
+
+                float2 flakes = goldFlakes(radius, turn, t, 19, seed, 1, aa);
+                flakes += goldFlakes(radius, turn, t, 31, frac(seed + .37), .60, aa);
+                over(result, gold, flakes.x * .95 * _GoldColor.a);
+                over(result, ivory, flakes.y * .85 * _GoldColor.a);
+
+                float opacity = saturate(result.a * mask);
+                return half4(result.rgb * input.color.rgb * (opacity / max(.0001, result.a)), opacity);
             }
             ENDHLSL
         }
     }
+    Fallback Off
 }
