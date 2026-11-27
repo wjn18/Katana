@@ -1,0 +1,8 @@
+fileFormatVersion: 2
+guid: fb361d9910340f840b9309c64f063524
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 4300000
+  userData: '{"owner":"ComicOutlineHullFactory","version":1,"sourceFingerprint":"9BB10962C7D1720991A8FB4E5D1873ACBC9FDDE5AFBDA14349986D6B36D70CEB","diagnostics":{"sourceName":"Elite1_Hunyuan_Skinned","sourceGuid":"b957ea3660b4b1e45a84455e79674576","sourceLocalFileId":4300000,"sourceFingerprint":"9BB10962C7D1720991A8FB4E5D1873ACBC9FDDE5AFBDA14349986D6B36D70CEB","outlineAssetPath":"Assets/KatanaDemo/Characters/Elite1/Models/Hunyuan4K/Outlines/b957ea3660b4b1e45a84455e79674576_4300000.asset","reusedCache":false,"vertexCount":26542,"triangleCount":12251,"positionGroups":6368,"coincidentPositionGroups":6203,"compatibleGroups":6368,"joinedGroups":6203,"joinedVertices":26377,"sourceNormalSplitGroups":6199,"weightSplitPositionGroups":0,"fallbackNormalGroups":110,"degenerateTriangles":0,"skippedNonTriangleSubmeshes":0,"changedNormalVertices":26431,"blendShapeCount":0,"positionTolerance":0.000002413567244730075}}'
+  assetBundleName: 
+  assetBundleVariant: 
