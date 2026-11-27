@@ -48,11 +48,13 @@ namespace OCDesign.Samurai.EditorTools
             Vitals(Enemy).Damage(healthy?0:120);Actions(Enemy).ReactToToughnessBreak();
             if(Enemy.Health>health)Vitals(Enemy).Damage(Enemy.Health-health);
             Player.Animator.Update(0);Enemy.Animator.Update(0);Physics.SyncTransforms();
+            for(int i=0;i<500&&!Enemy.IsExecutionVulnerable;i++)Step(.01f);
             return Enemy.StateName+" HP="+Enemy.Health+" eligible="+Player.CanExecuteTarget(Enemy);
         }
-        public static void Step(float dt)
+        public static void Step(float dt) => Step(dt,default);
+        static void Step(float dt,SamuraiInputFrame input)
         {
-            Player.Tick(default(SamuraiInputFrame),dt);Enemy.Tick(default(SamuraiInputFrame),dt);
+            Player.Tick(input,dt);Enemy.Tick(default(SamuraiInputFrame),dt);
             if(Player.isActiveAndEnabled&&!Player.IsExecuting)Player.Animator.Update(dt);
             if(Enemy.isActiveAndEnabled&&!Enemy.IsBeingExecuted)Enemy.Animator.Update(dt);
             Physics.SyncTransforms();Feedback.SampleNow(dt,dt);
@@ -67,13 +69,22 @@ namespace OCDesign.Samurai.EditorTools
                 Action<SamuraiDamageFeedback> damaged=_=>damageEvents++;Action died=()=>deaths++;Enemy.DamageReceived+=damaged;Enemy.Died+=died;
                 int bursts=SamuraiExecutionBlood.BurstCount,shakes=Feedback.ExecutionShakeCount;
                 string label=hz+"Hz "+healthy+" lethal="+lethal;
+                bool healthyPose=Actions(Enemy).DownBranchHealthy;
                 bool started=Player.TryExecute(Enemy);check(started,label+" starts");var selected=Player.ActiveExecutionPair;
                 if(!started){Enemy.DamageReceived-=damaged;Enemy.Died-=died;results.Add(new {label,started});continue;}
                 check(selected==(lethal?Enemy.Profile.executionLethalPair:Enemy.Profile.executionSurvivingPair),label+" pair");
-                string recovery=null;bool killedInPair=false;float firstDamage=-1;
+                string recovery=null;bool killedInPair=false;float firstDamage=-1,unlock=-1,receiverEnd=-1;
+                float playerDuration=selected.alignSeconds+selected.PreparationSeconds+selected.AttackerPlaybackDuration;
                 for(int f=0;f<hz*8;f++)
                 {
-                    Step(1f/hz);
+                    var before=Player.transform.position;
+                    Step(1f/hz,new SamuraiInputFrame {moveWorld=unlock<0?Vector3.right:Vector3.zero});
+                    if(unlock<0&&!Player.IsExecuting)
+                    {
+                        unlock=(f+1f)/hz;
+                        check(Player.CanAct&&Enemy.IsBeingExecuted&&Player.transform.position.x>before.x+.001f,label+" move on release frame");
+                    }
+                    if(receiverEnd<0&&!Enemy.IsBeingExecuted)receiverEnd=(f+1f)/hz;
                     if(damageEvents>0&&firstDamage<0)firstDamage=(f+1f)/hz;
                     if(Enemy.IsBeingExecuted&&Enemy.IsDead)killedInPair=true;
                     if(Actions(Enemy).IsGettingUp)recovery=Enemy.StateName;
@@ -82,9 +93,11 @@ namespace OCDesign.Samurai.EditorTools
                 check(Mathf.Abs(Enemy.Health-Mathf.Max(0,health-45))<.001f,label+" exact damage");check(damageEvents==1,label+" single damage");
                 check(deaths==(lethal?1:0),label+" death count");check(SamuraiExecutionBlood.BurstCount-bursts==1,label+" one blood burst");check(Feedback.ExecutionShakeCount-shakes==1,label+" one camera impulse");
                 check(!Player.IsExecuting&&!Enemy.IsBeingExecuted,label+" pair released");check(Player.Animator.speed==1&&Enemy.Animator.speed==1,label+" speed restored");
+                check(unlock>=playerDuration-.001f&&unlock<=playerDuration+1.1f/hz,label+" player recovery time");
+                check(receiverEnd>=selected.TotalDuration-.001f&&receiverEnd<=selected.TotalDuration+1.1f/hz,label+" receiver completes full reaction");
                 check(firstDamage>=selected.alignSeconds+selected.strikeSeconds-.001f&&firstDamage<=selected.alignSeconds+selected.strikeSeconds+1.1f/hz,label+" contact clock");
                 if(lethal){check(killedInPair,label+" death keeps V2");check(Enemy.IsDead&&!Enemy.Motor.enabled,label+" corpse");check(recovery==null,label+" no lethal getup");}
-                else {check(recovery==(healthy?"ExecutionGetupHealthy":"ExecutionGetupLowHealth"),label+" cached R7/R8");check(Enemy.CanAct,label+" recovered");}
+                else {check(recovery==(healthyPose?selected.getupHealthyState:selected.getupLowHealthState),label+" cached R7/R8");check(Enemy.CanAct,label+" recovered");}
                 Enemy.DamageReceived-=damaged;Enemy.Died-=died;
                 results.Add(new {label,started,firstDamage,health=Enemy.Health,state=Enemy.StateName,recovery,damageEvents,deaths});
             }

@@ -10,7 +10,7 @@ namespace OCDesign.EditorTools
     /// <summary>定向接入闪避追击。再次执行只修复引用，不重置已经调过的招式参数。</summary>
     public static class SamuraiDodgeAttackSetup
     {
-        const string Root = SamuraiCombatSetup.Root;
+        const string Root = SamuraiCombatPaths.Root;
         public const string AttackPath = Root + "/Config/DodgeAttack.asset";
         public const string ReturnPath = Root + "/Config/DodgeAttackToCombo1.asset";
 
@@ -23,7 +23,7 @@ namespace OCDesign.EditorTools
             var returnClip = Required<AnimationClip>(Root + "/Animations/Samurai_DodgeAttackToCombo1.anim");
             var player = Required<SamuraiCombatProfile>(Root + "/Config/SamuraiPlayer.asset");
             var controller = Required<AnimatorController>(Root + "/Animations/SamuraiCombat.controller");
-            Required<GameObject>(SamuraiCombatSetup.PlayerPath);
+            Required<GameObject>(SamuraiCombatPaths.PlayerPath);
             if (!attackClip.humanMotion || !returnClip.humanMotion || controller.layers.Length == 0)
                 throw new InvalidOperationException("需要已完成Blender原地化的Humanoid片段与基础动画层。");
 
@@ -47,7 +47,7 @@ namespace OCDesign.EditorTools
                 EditorUtility.SetDirty(controller);
                 AssetDatabase.SaveAssetIfDirty(controller);
             }
-            var contents = PrefabUtility.LoadPrefabContents(SamuraiCombatSetup.PlayerPath);
+            var contents = PrefabUtility.LoadPrefabContents(SamuraiCombatPaths.PlayerPath);
             try
             {
                 var ribbon = contents.GetComponent<SamuraiBladeRibbon>();
@@ -55,18 +55,10 @@ namespace OCDesign.EditorTools
                 {
                     bool ribbonChanged = SamuraiBladeVfxSetup.EnsureAttackProfile(ribbon, attack, .11f, 1.05f, 1f);
                     ribbonChanged |= SamuraiBladeVfxSetup.EnsureAttackProfile(ribbon, combo, .10f, 1f, 1f);
-                    if (ribbonChanged) PrefabUtility.SaveAsPrefabAsset(contents, SamuraiCombatSetup.PlayerPath);
+                    if (ribbonChanged) PrefabUtility.SaveAsPrefabAsset(contents, SamuraiCombatPaths.PlayerPath);
                 }
             }
             finally { PrefabUtility.UnloadPrefabContents(contents); }
-        }
-
-        public static bool InstallIfPrepared()
-        {
-            if (!AssetDatabase.LoadAssetAtPath<AnimationClip>(Root + "/Animations/Samurai_DodgeAttack.anim")
-                || !AssetDatabase.LoadAssetAtPath<AnimationClip>(Root + "/Animations/Samurai_DodgeAttackToCombo1.anim")) return false;
-            Install();
-            return true;
         }
 
         static SamuraiActionDefinition LoadOrCreate(string path, string state, AnimationClip clip,

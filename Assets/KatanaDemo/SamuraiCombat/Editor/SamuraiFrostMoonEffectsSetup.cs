@@ -8,7 +8,7 @@ namespace OCDesign.EditorTools
     /// <summary>定向安装冬月身体特效，保留角色、根曲线、普通刀光和其他反馈调参。</summary>
     public static class SamuraiFrostMoonEffectsSetup
     {
-        const string Root = SamuraiCombatSetup.Root;
+        const string Root = SamuraiCombatPaths.Root;
         public const string MaterialPath = Root + "/VFX/SamuraiFrostMoon.mat";
         [MenuItem("Katana/Samurai/Effects/Install Frost Moon Effects")]
         public static void Install()
@@ -25,7 +25,7 @@ namespace OCDesign.EditorTools
             var high = AssetDatabase.LoadAssetAtPath<SamuraiActionDefinition>(Root + "/Config/Nioh3/" + SamuraiFrostMoonSetup.HighName + ".asset");
             var mid = AssetDatabase.LoadAssetAtPath<SamuraiActionDefinition>(Root + "/Config/Nioh3/" + SamuraiFrostMoonSetup.MidName + ".asset");
             if (high == null || mid == null) throw new InvalidOperationException("缺少已确认的冬月动作。");
-            var contents = PrefabUtility.LoadPrefabContents(SamuraiCombatSetup.PlayerPath);
+            var contents = PrefabUtility.LoadPrefabContents(SamuraiCombatPaths.PlayerPath);
             try
             {
                 var actor = contents.GetComponent<SamuraiCombatant>();
@@ -40,7 +40,7 @@ namespace OCDesign.EditorTools
                 if (changed)
                 {
                     fx.Configure(actor, material, high, mid);
-                    PrefabUtility.SaveAsPrefabAsset(contents, SamuraiCombatSetup.PlayerPath);
+                    PrefabUtility.SaveAsPrefabAsset(contents, SamuraiCombatPaths.PlayerPath);
                 }
             }
             finally { PrefabUtility.UnloadPrefabContents(contents); }

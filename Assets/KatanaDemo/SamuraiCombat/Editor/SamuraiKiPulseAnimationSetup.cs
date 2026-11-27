@@ -10,7 +10,7 @@ namespace OCDesign.EditorTools
     /// <summary>只接入用户选定的三条残心；高/中绑定现有架势，低位留作可用片段。</summary>
     public static class SamuraiKiPulseAnimationSetup
     {
-        const string Root = SamuraiCombatSetup.Root;
+        const string Root = SamuraiCombatPaths.Root;
         const string Anim = Root + "/Animations/Nioh3";
         public static readonly string[] Names = {
             "Nioh3_Mid_KiPulse_02008", "Nioh3_High_KiPulse_03008", "Nioh3_Low_KiPulse_04008"

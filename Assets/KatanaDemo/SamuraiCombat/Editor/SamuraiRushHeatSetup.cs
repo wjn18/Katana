@@ -11,7 +11,7 @@ namespace OCDesign.EditorTools
     public static class SamuraiRushHeatSetup
     {
         const string RendererPath = "Assets/Settings/PC_Renderer.asset";
-        const string MaterialPath = SamuraiCombatSetup.Root + "/VFX/SamuraiRushHeat.mat";
+        const string MaterialPath = SamuraiCombatPaths.Root + "/VFX/SamuraiRushHeat.mat";
 
         [MenuItem("Katana/Samurai/Effects/Install Rush Heat")]
         public static void Install()

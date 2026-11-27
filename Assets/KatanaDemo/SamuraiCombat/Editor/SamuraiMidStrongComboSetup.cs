@@ -10,7 +10,7 @@ namespace OCDesign.EditorTools
     /// <summary>Only imports the two missing strong attacks; existing avatars and normal chains stay in place.</summary>
     public static class SamuraiMidStrongComboSetup
     {
-        const string Root = SamuraiCombatSetup.Root;
+        const string Root = SamuraiCombatPaths.Root;
         const string Config = Root + "/Config/Nioh3/";
         public static readonly string[] Codes = { "09600", "09601", "09602", "09603" };
 
@@ -41,13 +41,13 @@ namespace OCDesign.EditorTools
             AssetDatabase.SaveAssetIfDirty(controller);
             Configure();
 
-            var contents = PrefabUtility.LoadPrefabContents(SamuraiCombatSetup.PlayerPath);
+            var contents = PrefabUtility.LoadPrefabContents(SamuraiCombatPaths.PlayerPath);
             try
             {
                 var ribbon = contents.GetComponent<SamuraiBladeRibbon>(); bool changed = false;
                 foreach (string code in new[] { "09601", "09603" })
                     if (ribbon) changed |= SamuraiBladeVfxSetup.EnsureAttackProfile(ribbon, actions[code], .10f, 1f, 1f);
-                if (changed) PrefabUtility.SaveAsPrefabAsset(contents, SamuraiCombatSetup.PlayerPath);
+                if (changed) PrefabUtility.SaveAsPrefabAsset(contents, SamuraiCombatPaths.PlayerPath);
             }
             finally { PrefabUtility.UnloadPrefabContents(contents); }
         }
@@ -72,8 +72,8 @@ namespace OCDesign.EditorTools
                     // Same total damage/cost as the two existing strong clips. 09601 has two visible cuts.
                     action.damage = i == 1 ? 11f : 22f; action.staminaDamage = i == 1 ? 12.5f : 25f;
                     action.staminaCost = 14f;
-                    action.stepDistance = i == 1 ? 1.05f : 1.1f;
-                    action.stepStart = .03f; action.stepEnd = i == 1 ? .39f : .36f;
+                    action.stepDistance = i == 1 ? 1.575f : 1.65f;
+                    action.stepStart = .03f; action.stepEnd = i == 1 ? .30f : .2775f;
                     action.approachEnabled = false; action.pushEnemies = false;
                     action.cancelStart = Mathf.Max(action.DamageEnd, .55f);
                     action.closeRangeReach = .42f; action.closeRangeHalfAngle = 55f;

@@ -13,7 +13,7 @@ namespace OCDesign.EditorTools
     /// </summary>
     public static class SamuraiSprintCombatSetup
     {
-        const string Root = SamuraiCombatSetup.Root;
+        const string Root = SamuraiCombatPaths.Root;
         public const string SprintActionPath = Root + "/Config/SprintAttack.asset";
         static readonly string[] Directions =
             { "", "ForwardRight", "Right", "BackwardRight", "Backward", "BackwardLeft", "Left", "ForwardLeft" };
@@ -30,8 +30,8 @@ namespace OCDesign.EditorTools
             var player = Required<SamuraiCombatProfile>(Root + "/Config/SamuraiPlayer.asset");
             var enemy = Required<SamuraiCombatProfile>(Root + "/Config/TrainingOpponent.asset");
             var controller = Required<AnimatorController>(Root + "/Animations/SamuraiCombat.controller");
-            Required<GameObject>(SamuraiCombatSetup.PlayerPath);
-            Required<GameObject>(SamuraiCombatSetup.EnemyPath);
+            Required<GameObject>(SamuraiCombatPaths.PlayerPath);
+            Required<GameObject>(SamuraiCombatPaths.EnemyPath);
             if (controller.layers.Length == 0)
                 throw new InvalidOperationException("SamuraiCombat控制器缺少基础层。");
 
@@ -49,18 +49,8 @@ namespace OCDesign.EditorTools
                 EditorUtility.SetDirty(controller);
                 AssetDatabase.SaveAssetIfDirty(controller);
             }
-            AppendSprintRibbon(SamuraiCombatSetup.PlayerPath, sprint);
-            AppendSprintRibbon(SamuraiCombatSetup.EnemyPath, sprint);
-        }
-
-        /// <summary>旧完整Build入口的最后一步；整组新片段尚未准备好时不做半套迁移。</summary>
-        public static bool InstallIfPrepared()
-        {
-            if (!AssetDatabase.LoadAssetAtPath<AnimationClip>(Root + "/Animations/Samurai_SprintAttack.anim")
-                || Directions.Any(d => !AssetDatabase.LoadAssetAtPath<AnimationClip>(Root + "/Animations/Samurai_HeldRun" + d + ".anim")))
-                return false;
-            Install();
-            return true;
+            AppendSprintRibbon(SamuraiCombatPaths.PlayerPath, sprint);
+            AppendSprintRibbon(SamuraiCombatPaths.EnemyPath, sprint);
         }
 
         public static void InitializeKnockbackDefaults()

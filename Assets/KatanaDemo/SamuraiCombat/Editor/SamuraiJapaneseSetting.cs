@@ -385,7 +385,8 @@ namespace OCDesign.Samurai.Editor
             material.SetFloat("_TextureStrength", 0);
             material.SetFloat("_AlphaClip", 0);
             material.DisableKeyword("_ALPHATEST_ON");
-            material.SetFloat("_Cull", 2);
+            bool isBannerCloth = style.name == "Russet cloth" || style.name == "Indigo cloth";
+            material.SetFloat("_Cull", (float)(isBannerCloth ? CullMode.Off : CullMode.Back));
             if (style.anchor != null && style.anchor.Length >= 2)
                 material.SetVector("_TempleAnchor", new Vector4(style.anchor[0], style.anchor[1], 0, 0));
             return material;

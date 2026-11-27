@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace OCDesign.EditorTools
 {
-    /// <summary>只补齐破韧保持循环；保留已有人工作业，不更改失衡计时、恢复动作或处决开关。</summary>
+    /// <summary>补齐破韧保持循环与普通兵的跪地进入动作，保留已配置的片段。</summary>
     public static class SamuraiToughnessPoseSetup
     {
         const string Root = "Assets/KatanaDemo/SamuraiCombat";
@@ -32,12 +32,13 @@ namespace OCDesign.EditorTools
             var eliteController = Required<AnimatorController>("Assets/KatanaDemo/Characters/Elite1/Animations/Humanoid/Combat/Elite1Combat.controller");
             var enemyHealthy = Required<AnimationClip>(Clips + "/Enemy1/Enemy1_DownHealthy.anim");
             var enemyLow = Required<AnimationClip>(Clips + "/Enemy1/Enemy1_DownLowHealth.anim");
+            var enemyEntry = Required<AnimationClip>(Clips + "/Enemy1/Enemy1_KneelEntry_30220.anim");
             var eliteHealthy = Required<AnimationClip>(Clips + "/Humanoid/Nioh3_DownHealthy.anim");
             var eliteLow = Required<AnimationClip>(Clips + "/Humanoid/Nioh3_DownLowHealth.anim");
             ValidateController(enemyController);
             ValidateController(eliteController);
 
-            return Ensure(enemyProfile, enemyController, enemyHealthy, enemyLow)
+            return Ensure(enemyProfile, enemyController, enemyHealthy, enemyLow, enemyEntry)
                 + Ensure(eliteProfile, eliteController, eliteHealthy, eliteLow);
         }
 
@@ -54,7 +55,8 @@ namespace OCDesign.EditorTools
                 throw new InvalidOperationException("控制器缺少第0层状态机：" + AssetDatabase.GetAssetPath(controller));
         }
 
-        static int Ensure(SamuraiCombatProfile profile, AnimatorController controller, AnimationClip healthy, AnimationClip low)
+        static int Ensure(SamuraiCombatProfile profile, AnimatorController controller, AnimationClip healthy, AnimationClip low,
+            AnimationClip kneelEntry = null)
         {
             int changed = 0;
             bool profileChanged = false;
@@ -72,10 +74,19 @@ namespace OCDesign.EditorTools
             }
 
             var machine = controller.layers[0].stateMachine;
+            if (kneelEntry != null && profile.toughnessKneelEntry == null)
+            {
+                profile.toughnessKneelEntry = kneelEntry;
+                profileChanged = true;
+                changed++;
+            }
             int addedStates = AddMissingState(machine, SamuraiActionController.ToughnessBrokenHealthyState,
                 profile.toughnessBrokenHealthyLoop, new Vector3(1140f, 660f, 0f));
             addedStates += AddMissingState(machine, SamuraiActionController.ToughnessBrokenLowHealthState,
                 profile.toughnessBrokenLowHealthLoop, new Vector3(1140f, 730f, 0f));
+            if (kneelEntry != null)
+                addedStates += AddMissingState(machine, SamuraiActionController.ToughnessKneelEntryState,
+                    profile.toughnessKneelEntry, new Vector3(910f, 730f, 0f));
             changed += addedStates;
             if (profileChanged)
             {

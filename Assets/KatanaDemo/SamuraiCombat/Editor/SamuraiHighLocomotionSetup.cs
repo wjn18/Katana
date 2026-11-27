@@ -11,7 +11,7 @@ namespace OCDesign.EditorTools
     /// <summary>只为高架势安装原生四向慢/快步及相邻方向混合的四向斜步。</summary>
     public static class SamuraiHighLocomotionSetup
     {
-        const string Root = SamuraiCombatSetup.Root;
+        const string Root = SamuraiCombatPaths.Root;
         const string Anim = Root + "/Animations/Nioh3";
         public static readonly string[] Directions = { "Forward", "ForwardRight", "Right", "BackwardRight", "Backward", "BackwardLeft", "Left", "ForwardLeft" };
         // Cardinal order is forward, right, backward, left. Diagonals are project-derived clips.

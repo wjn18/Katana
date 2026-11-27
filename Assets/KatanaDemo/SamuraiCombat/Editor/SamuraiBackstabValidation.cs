@@ -377,6 +377,7 @@ namespace OCDesign.Samurai.EditorTools
                         if (Enemy.Health > health) Vitals(Enemy).Damage(Enemy.Health - health);
                         Actions(Enemy).ReactToToughnessBreak();
                         MoveAndGround(Enemy, Origin + new Vector3(0, 0, 1.10f), Quaternion.Euler(0, 180, 0));
+                        for (int i = 0; i < 500 && !Enemy.IsExecutionVulnerable; i++) Step(.01f);
                         c.Is(Player.CanExecuteTarget(Enemy), "old prone target remains eligible, lethal=" + lethal);
                         Step(.01f, true); c.Is(Player.IsExecuting && !Player.IsBackstabbing && Player.ActiveExecutionPair == old,
                             "E selects the original prone pair, lethal=" + lethal);
@@ -409,7 +410,7 @@ namespace OCDesign.Samurai.EditorTools
             c.Is(Enemy.Health == Enemy.MaxHealth && !EnemyAI.HasTrackedTarget && EnemyAI.IsUnawareForBackstab(Player),
                 "full-health enemy is genuinely untracked and unaware");
             int damage = 0, deaths = 0, blood = SamuraiExecutionBlood.BurstCount, shakes = Feedback.ExecutionShakeCount;
-            float firstDamage = -1, completedAt = -1, maximumSource = 0, maxZoom = 0, maxShake = 0;
+            float firstDamage = -1, completedAt = -1, maxZoom = 0, maxShake = 0;
             var pair = Enemy.Profile.backstabPair; var receiverHome = Enemy.transform.position;
             float receiverAnchorDriftDuringPair = 0;
             float holdStart = -1, holdEnd = -1; Vector3 heldPosition = Vector3.zero; bool holdRootStable = true;
@@ -423,13 +424,13 @@ namespace OCDesign.Samurai.EditorTools
                 c.Is(Player.ActiveExecutionPair == pair && Enemy.IsBeingExecuted, "both halves select the same formal B2 pair");
                 c.Is(Mathf.Abs(Player.Actions.Clock - playerClock - dt) < .002f && Mathf.Abs(Enemy.Actions.Clock - enemyClock - dt) < .002f,
                     "one frame advances each actor clock once");
-                for (int frame = 0; frame < hz * 4 && Player.IsExecuting; frame++)
+                for (int frame = 0; frame < hz * 4 && (Player.IsExecuting || Enemy.IsBeingExecuted); frame++)
                 {
                     // After the completion frame Enemy.Tick legitimately runs MoveCorpse and settles its Y.
                     // While the owner still owns the pair, its receiver logical root must remain fully fixed.
                     if (Enemy.IsBeingExecuted) receiverAnchorDriftDuringPair = Mathf.Max(receiverAnchorDriftDuringPair,
                         Vector3.Distance(receiverHome, Enemy.transform.position));
-                    float source = Player.ExecutionElapsed; maximumSource = Mathf.Max(maximumSource, source);
+                    float source = Player.ExecutionElapsed;
                     maxZoom = Mathf.Max(maxZoom, Mathf.Abs(Feedback.ExecutionFovOffset));
                     maxShake = Mathf.Max(maxShake, Feedback.ShakeEuler.magnitude);
                     if (Mathf.Abs(source - pair.strikeSeconds) < .00005f)
@@ -441,8 +442,12 @@ namespace OCDesign.Samurai.EditorTools
                     if (frame == 0) c.Is(Enemy.ReceiveHit(5, 0, Player.transform.position, Player) == SamuraiHitResult.Ignored,
                         "third-party hit cannot split the committed pair");
                     Step(dt);
+                    if (!Player.IsExecuting && completedAt < 0)
+                    {
+                        completedAt = SimulatedSeconds;
+                        c.Is(Player.CanAct && Enemy.IsBeingExecuted, "player can act while the receiver is still falling");
+                    }
                 }
-                completedAt = SimulatedSeconds;
                 c.Is(damage == 1 && deaths == 1 && Enemy.Health == 0, "full health is killed exactly once", new { damage, deaths, health = Enemy.Health });
                 c.Is(SamuraiExecutionBlood.BurstCount - blood == 1 && Feedback.ExecutionShakeCount - shakes == 1,
                     "exactly one blood burst and one execution shake", new { blood = SamuraiExecutionBlood.BurstCount - blood, shakes = Feedback.ExecutionShakeCount - shakes });
@@ -452,8 +457,11 @@ namespace OCDesign.Samurai.EditorTools
                 c.Is(holdStart >= 0 && holdRootStable && holdEnd - holdStart + dt >= pair.impactHoldSeconds - dt - .002f,
                     "shared contact hold freezes root movement for the retained duration", new { holdStart, holdEnd });
                 c.Is(maxZoom > .5f && maxShake > .05f, "zoom and shake actually sample during the formal pair", new { maxZoom, maxShake });
-                c.Is(completedAt >= pair.TotalDuration - .002f && completedAt <= pair.TotalDuration + dt + .003f,
-                    "complete delayed receiver and attacker tail play before release", new { completedAt, pair.TotalDuration, maximumSource });
+                float actorEnd = pair.alignSeconds + pair.PreparationSeconds + pair.AttackerPlaybackDuration;
+                c.Is(completedAt >= actorEnd - .002f && completedAt <= actorEnd + dt + .003f,
+                    "attacker finishes its return to stance on its own clock", new { completedAt, actorEnd });
+                c.Is(SimulatedSeconds >= pair.TotalDuration - .002f && SimulatedSeconds <= pair.TotalDuration + dt + .003f,
+                    "receiver finishes the full reaction at the authored time", new { SimulatedSeconds, pair.TotalDuration });
                 c.Is(!Player.IsExecuting && !Enemy.IsBeingExecuted && Player.CanAct && Enemy.IsDead && !Enemy.Motor.enabled,
                     "player is actionable and receiver is a released corpse");
                 c.Is(Player.Animator.speed == 1 && Enemy.Animator.speed == 1, "both animator speeds restored");

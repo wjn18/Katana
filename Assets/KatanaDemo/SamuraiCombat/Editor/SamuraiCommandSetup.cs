@@ -9,7 +9,7 @@ namespace OCDesign.EditorTools
     /// <summary>定向接入架势命令槽；不重新导入动画，不改既有高架势招式数值。</summary>
     public static class SamuraiCommandSetup
     {
-        const string Root = SamuraiCombatSetup.Root;
+        const string Root = SamuraiCombatPaths.Root;
         const string Config = Root + "/Config/Nioh3";
 
         [MenuItem("Katana/Samurai/Player/Install Command Slots And Customization")]
@@ -46,7 +46,7 @@ namespace OCDesign.EditorTools
             Approach(actions["09701"], .9f, .01f, .12f);
             Approach(actions["09702"], 1.1f, .04f, .23f);
 
-            var contents = PrefabUtility.LoadPrefabContents(SamuraiCombatSetup.PlayerPath);
+            var contents = PrefabUtility.LoadPrefabContents(SamuraiCombatPaths.PlayerPath);
             try
             {
                 var actor = contents.GetComponent<SamuraiCombatant>();
@@ -54,7 +54,7 @@ namespace OCDesign.EditorTools
                 var menu = contents.GetComponent<SamuraiMartialArtMenu>();
                 if (!menu) menu = contents.AddComponent<SamuraiMartialArtMenu>();
                 menu.Configure(actor, input);
-                PrefabUtility.SaveAsPrefabAsset(contents, SamuraiCombatSetup.PlayerPath);
+                PrefabUtility.SaveAsPrefabAsset(contents, SamuraiCombatPaths.PlayerPath);
             }
             finally { PrefabUtility.UnloadPrefabContents(contents); }
             RestoreOriginalIaiAndWhirlwindTiming();

@@ -1,22 +1,11 @@
 斗笠剑士 · Unity 资源与使用入口
-更新日期：2026-10-19
+2026-11-27 更新
 以下路径相对于 Assets/KatanaDemo/。目录与后续维护规则见 资源目录规范.md。
 
-打刀 Generic
-  命名于2026-10-19统一为Uchigatana；完整玩家与独立武器各一个Prefab，均在使用，无重复或废弃Prefab可删。
-  场景：UchigatanaCombat/Scenes/UchigatanaCombatDemo.unity
-  角色：UchigatanaCombat/Prefabs/UchigatanaCombatPlayer.prefab
-  动画：UchigatanaCombat/Animations/Generic/，包含 UchigatanaIdle、UchigatanaSlowWalk、UchigatanaFastWalk、UchigatanaRun、UchigatanaAttack 五套片段及同名 _Source.fbx。
-  控制器：同目录 UchigatanaCombat.controller；额外源动作状态 UchigatanaSourceAttack01 保留第三方 Motion。
-  组件：UchigatanaCombat/Runtime/UchigatanaMovement.cs；外观层 UchigatanaVisual，挂点 UchigatanaGrip，武器实例 Uchigatana。
-  独立武器：Weapons/Uchigatana/Prefabs/InitialUchigatana.prefab 与 Weapons/Uchigatana/Models/Uchigatana_Initial.glb，保持现用资源。
-  本轮独立静态检查57/57通过；60个Transform的原姿势与挂点保持，无缺失脚本。
-  实际Play七阶段通过：Idle、W慢走、Shift快走、Ctrl+Shift奔跑优先、鼠标左键攻击后恢复Run、停步Idle、攻击中R复位。
-  攻击锁定位移漂移为0，攻击中重复TryAttack拒绝；额外UchigatanaSourceAttack01状态保留。已查看Idle截图，角色与武器显示正常。
-  收尾为Edit、场景无待保存修改、编译完成；移动组件与Animator启用，speed=1，输入设置恢复，Console错误/警告均为0。
-  本轮报告：工作区 斗笠剑士/整理记录/打刀命名统一与Prefab核查-2026-10-19.json；既有动画检查属于原制作轮次。
-  Play 自动播放3秒持刀呼吸；WASD/方向键慢走，Shift快走，Ctrl奔跑，左键单次攻击，R复位。
-  原定制动作仍为Generic，不能直接作为Humanoid肌肉动画使用。
+打刀庭院
+  打开 SamuraiCombat/Scenes/SamuraiCombatDemo_BlenderAssembly.unity 进入 Play。
+  玩家使用 SamuraiCombat/Prefabs/SamuraiCombatPlayer.prefab，武器使用同目录的 SamuraiUchigatana.prefab。
+  操作与招式配置见 SamuraiCombat/使用说明.txt。
 
 薙刀 Humanoid 战斗
   场景：NaginataCombat/Scenes/NaginataThirdPersonCombat.unity
@@ -36,12 +25,9 @@
   Weapons/Uchigatana/：当前2722三角面的初始打刀模型与Prefab。
   Weapons/Naginata/：Unity现用2694三角面薙刀、Prefab及握持辅助代码；本次未替换成外部V2模型。
 
-唯一常驻测试场景
-  Tests/CharacterPreview.unity：实例化唯一完整NaginataCombatPlayer.prefab，只在场景实例上关闭战斗运行组件和CharacterController胶囊、覆盖预览控制器；角色握持辅助保留。
-  独立的 Animation Preview Controls 对象引用角色Animator和相机。
-  Play数字1–5切Idle/Walk/Run/Attack01/Attack03，空格暂停，R重播，左右键环绕。
-  Tools/CharacterPreview/ 保存该场景实际使用的通用工具与控制器。
-  正式场景/Prefab不依赖Tests或预览工具；Tests不保存模型、Prefab、脚本、程序集、截图或报告。
+选敌测试场
+  打开 Tests/Enemy1.unity，在 Play 中点选敌人头像。
+  Tests/Materials/ 下的 Stage.mat 用于地面，Platform.mat 用于练习台，Brass.mat 用于黄铜镶边。
 
 外部制作资料
   工作区 斗笠剑士/模型资源/ 保存角色/武器源文件；动画资源/保存动作源与接入工具。

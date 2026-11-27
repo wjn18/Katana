@@ -11,7 +11,7 @@ namespace OCDesign.EditorTools
     /// <summary>定向接入用户指定高位四连、重击与05701切架，不重建场景或Avatar。</summary>
     public static class SamuraiNativeHighSetup
     {
-        const string Root = SamuraiCombatSetup.Root;
+        const string Root = SamuraiCombatPaths.Root;
         const string Anim = Root + "/Animations/Nioh3";
         const string Config = Root + "/Config/Nioh3/";
         const float BridgeSeconds = 8f / 60f;
@@ -81,14 +81,14 @@ namespace OCDesign.EditorTools
             BindTransition(mid, high, clips[HighToMidName]);
             ApplyPreparedAttacks(player, high);
 
-            var contents = PrefabUtility.LoadPrefabContents(SamuraiCombatSetup.PlayerPath);
+            var contents = PrefabUtility.LoadPrefabContents(SamuraiCombatPaths.PlayerPath);
             try
             {
                 var ribbon = contents.GetComponent<SamuraiBladeRibbon>(); bool ribbonChanged = false;
                 if (ribbon)
                     foreach (var attack in attacks.Concat(new[] { strong }))
                         ribbonChanged |= SamuraiBladeVfxSetup.EnsureAttackProfile(ribbon, attack, .10f, 1f, 1f);
-                if (ribbonChanged) PrefabUtility.SaveAsPrefabAsset(contents, SamuraiCombatSetup.PlayerPath);
+                if (ribbonChanged) PrefabUtility.SaveAsPrefabAsset(contents, SamuraiCombatPaths.PlayerPath);
             }
             finally { PrefabUtility.UnloadPrefabContents(contents); }
         }

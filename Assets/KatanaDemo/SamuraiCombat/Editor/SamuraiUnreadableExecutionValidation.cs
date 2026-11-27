@@ -180,7 +180,7 @@ namespace OCDesign.Samurai.EditorTools
                     SamuraiBackstabValidation.Step(Mathf.Min(dt, .005f));
                     c.Is(Entries().Select(Baked).Where(m => m != null).SequenceEqual(meshes),
                         "preparation samples reuse the same fallback meshes");
-                    for (int i = 0; i < rate * 4 && Player.IsExecuting; i++) SamuraiBackstabValidation.Step(dt);
+                    for (int i = 0; i < rate * 4 && (Player.IsExecuting || Enemy.IsBeingExecuted); i++) SamuraiBackstabValidation.Step(dt);
                     c.Is(!Player.IsExecuting && !Enemy.IsBeingExecuted && Enemy.IsDead && Player.CanAct,
                         "full B2 releases both actors and leaves the player actionable");
                     c.Is(SamuraiExecutionBlood.BurstCount - blood == 1 && SamuraiBackstabValidation.Feedback.ExecutionShakeCount - shake == 1,

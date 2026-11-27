@@ -11,7 +11,7 @@ namespace OCDesign.EditorTools
     /// <summary>定向新增09202并配置中架势六连，不重导旧动作或重建Avatar。</summary>
     public static class SamuraiMidSixComboSetup
     {
-        const string Root = SamuraiCombatSetup.Root;
+        const string Root = SamuraiCombatPaths.Root;
         const string Config = Root + "/Config/Nioh3/";
         public static readonly string[] Codes = { "09200", "09201", "09202", "09203", "09204", "09205" };
 
@@ -60,12 +60,12 @@ namespace OCDesign.EditorTools
             mid.attackChains = new[] { CreateChain(actions) };
             EditorUtility.SetDirty(mid); AssetDatabase.SaveAssetIfDirty(mid);
 
-            var contents = PrefabUtility.LoadPrefabContents(SamuraiCombatSetup.PlayerPath);
+            var contents = PrefabUtility.LoadPrefabContents(SamuraiCombatPaths.PlayerPath);
             try
             {
                 var ribbon = contents.GetComponent<SamuraiBladeRibbon>();
                 if (ribbon && SamuraiBladeVfxSetup.EnsureAttackProfile(ribbon, newAction, .10f, 1f, 1f))
-                    PrefabUtility.SaveAsPrefabAsset(contents, SamuraiCombatSetup.PlayerPath);
+                    PrefabUtility.SaveAsPrefabAsset(contents, SamuraiCombatPaths.PlayerPath);
             }
             finally { PrefabUtility.UnloadPrefabContents(contents); }
         }

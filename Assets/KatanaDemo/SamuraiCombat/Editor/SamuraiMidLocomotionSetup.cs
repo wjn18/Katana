@@ -10,7 +10,7 @@ namespace OCDesign.EditorTools
     /// <summary>中架势原生四向慢/快步，配合相位对齐的四向斜步。</summary>
     public static class SamuraiMidLocomotionSetup
     {
-        const string Root = SamuraiCombatSetup.Root;
+        const string Root = SamuraiCombatPaths.Root;
         // Cardinal order: forward, right, backward, left; same global foot phase as high stance.
         public static readonly string[] WalkCodes = { "02030", "02033", "02031", "02032" };
         public static readonly string[] RunCodes = { "02020", "02028", "02024", "02026" };

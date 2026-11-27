@@ -9,7 +9,7 @@ namespace OCDesign.EditorTools
     /// <summary>仅安装蓄力表现与保存新增蓄力参数，不重建战斗或覆盖原刀光调参。</summary>
     public static class SamuraiChargeVfxSetup
     {
-        const string Root = SamuraiCombatSetup.Root;
+        const string Root = SamuraiCombatPaths.Root;
         public const string GlowMaterialPath = Root + "/VFX/SamuraiChargeBlade.mat";
         public const string ScreenMaterialPath = Root + "/VFX/SamuraiCriticalScreen.mat";
         public const string WindMaterialPath = Root + "/VFX/SamuraiChargeWind.mat";
@@ -19,8 +19,8 @@ namespace OCDesign.EditorTools
             if (EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("请先退出 Play。");
             var wind = Material(WindMaterialPath, "KatanaDemo/VFX/SamuraiChargeWind");
-            InstallWindActor(SamuraiCombatSetup.PlayerPath, wind);
-            InstallWindActor(SamuraiCombatSetup.EnemyPath, wind);
+            InstallWindActor(SamuraiCombatPaths.PlayerPath, wind);
+            InstallWindActor(SamuraiCombatPaths.EnemyPath, wind);
         }
 
         static void InstallWindActor(string path, Material material)
@@ -49,8 +49,8 @@ namespace OCDesign.EditorTools
                 throw new InvalidOperationException("请先退出 Play。");
             var glow = Material(GlowMaterialPath, "KatanaDemo/VFX/SamuraiChargeBlade");
             var screen = Material(ScreenMaterialPath, "OC Design/Samurai/Critical Blade Sweep");
-            InstallActor(SamuraiCombatSetup.PlayerPath, glow, screen, true);
-            InstallActor(SamuraiCombatSetup.EnemyPath, glow, screen, false);
+            InstallActor(SamuraiCombatPaths.PlayerPath, glow, screen, true);
+            InstallActor(SamuraiCombatPaths.EnemyPath, glow, screen, false);
             InstallWind();
         }
 

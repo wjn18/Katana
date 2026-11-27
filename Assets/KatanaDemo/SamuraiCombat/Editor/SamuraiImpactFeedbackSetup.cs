@@ -15,10 +15,10 @@ namespace OCDesign.EditorTools
             if (EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("请先退出 Play。");
             var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
-            if (scene.path != SamuraiCombatSetup.Root + "/Scenes/SamuraiCombatDemo.unity" || scene.isDirty)
+            if (scene.path != SamuraiCombatPaths.Root + "/Scenes/SamuraiCombatDemo.unity" || scene.isDirty)
                 throw new InvalidOperationException("请在已保存的 SamuraiCombatDemo 场景安装。");
-            InstallActor(SamuraiCombatSetup.PlayerPath);
-            InstallActor(SamuraiCombatSetup.EnemyPath);
+            InstallActor(SamuraiCombatPaths.PlayerPath);
+            InstallActor(SamuraiCombatPaths.EnemyPath);
             var orbit = UnityEngine.Object.FindAnyObjectByType<SamuraiOrbitCamera>();
             var input = orbit != null ? orbit.input : null;
             if (orbit == null || input == null || input.actor == null)

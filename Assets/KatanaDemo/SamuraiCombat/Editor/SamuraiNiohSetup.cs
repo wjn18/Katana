@@ -11,7 +11,7 @@ namespace OCDesign.EditorTools
     /// <summary>定向接入已选动作目录（原19条及六连补充09202）。再次安装保留已调数值与架势顺序。</summary>
     public static class SamuraiNiohSetup
     {
-        const string Root = SamuraiCombatSetup.Root;
+        const string Root = SamuraiCombatPaths.Root;
         const string Anim = Root + "/Animations/Nioh3";
         const string CanonicalRig = Anim + "/SourceFBX/Nioh3_Canonical_TPose.fbx";
         const string TargetModel = "Assets/KatanaDemo/Characters/Douli/Models/Humanoid/Douli_Humanoid.fbx";
@@ -82,12 +82,12 @@ namespace OCDesign.EditorTools
                 var avatar=AssetDatabase.LoadAssetAtPath<Avatar>(PlayerAvatar);
                 if(!avatar){avatar=rebuilt;AssetDatabase.CreateAsset(avatar,PlayerAvatar);rebuilt=null;}
                 else{EditorUtility.CopySerialized(rebuilt,avatar);EditorUtility.SetDirty(avatar);AssetDatabase.SaveAssetIfDirty(avatar);}
-                var contents=PrefabUtility.LoadPrefabContents(SamuraiCombatSetup.PlayerPath);
+                var contents=PrefabUtility.LoadPrefabContents(SamuraiCombatPaths.PlayerPath);
                 try
                 {
                     var animator=contents.GetComponentInChildren<Animator>(true);
                     if(!animator)throw new InvalidOperationException("玩家缺少Animator。");
-                    if(animator.avatar!=avatar){animator.avatar=avatar;PrefabUtility.SaveAsPrefabAsset(contents,SamuraiCombatSetup.PlayerPath);}
+                    if(animator.avatar!=avatar){animator.avatar=avatar;PrefabUtility.SaveAsPrefabAsset(contents,SamuraiCombatPaths.PlayerPath);}
                 }
                 finally{PrefabUtility.UnloadPrefabContents(contents);}
             }
@@ -225,14 +225,14 @@ namespace OCDesign.EditorTools
             var mid=CreateStance("Mid","中架势",new[]{SamuraiMidSixComboSetup.Codes},new[]{"05160","09210"},actions);
             if(player.stances==null || player.stances.Length==0)
             { player.stances=new[]{high,mid};player.defaultStanceIndex=1;EditorUtility.SetDirty(player);AssetDatabase.SaveAssetIfDirty(player); }
-            var contents=PrefabUtility.LoadPrefabContents(SamuraiCombatSetup.PlayerPath);
+            var contents=PrefabUtility.LoadPrefabContents(SamuraiCombatPaths.PlayerPath);
             try
             {
                 var ribbon=contents.GetComponent<SamuraiBladeRibbon>();bool changed=false;
                 if(ribbon)foreach(var action in actions.Values)
                     if(action.hitSource==SamuraiHitSource.Weapon)
                         changed|=SamuraiBladeVfxSetup.EnsureAttackProfile(ribbon,action,.10f,1f,1f);
-                if(changed)PrefabUtility.SaveAsPrefabAsset(contents,SamuraiCombatSetup.PlayerPath);
+                if(changed)PrefabUtility.SaveAsPrefabAsset(contents,SamuraiCombatPaths.PlayerPath);
             }
             finally { PrefabUtility.UnloadPrefabContents(contents); }
         }
@@ -289,8 +289,8 @@ namespace OCDesign.EditorTools
                 case "05180": action.stepDistance=.9f;action.stepStart=.02f;action.stepEnd=.20f;break;
                 case "09210": action.stepDistance=1.2f;action.stepStart=.08f;action.stepEnd=.31f;break;
                 case "09400": action.stepDistance=1.2f;action.stepStart=.04f;action.stepEnd=.26f;break;
-                case "09600": action.stepDistance=.9f;action.stepStart=.04f;action.stepEnd=.20f;break;
-                case "09602": action.stepDistance=1.05f;action.stepStart=.06f;action.stepEnd=.23f;break;
+                case "09600": action.stepDistance=1.35f;action.stepStart=.04f;action.stepEnd=.16f;break;
+                case "09602": action.stepDistance=1.575f;action.stepStart=.06f;action.stepEnd=.1875f;break;
                 case "16200": action.stepDistance=.85f;action.stepStart=.03f;action.stepEnd=.23f;break;
                 case "09200": action.stepDistance=.9f;action.stepStart=.03f;action.stepEnd=.25f;break;
                 case "09201": action.stepDistance=.7f;action.stepStart=.01f;action.stepEnd=.12f;break;

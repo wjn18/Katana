@@ -10,7 +10,7 @@ namespace OCDesign.EditorTools
     /// <summary>接入用户实机确认的16000/16100；只更新冬月依赖，不重建战斗、Avatar或其他武技。</summary>
     public static class SamuraiFrostMoonSetup
     {
-        const string Root = SamuraiCombatSetup.Root;
+        const string Root = SamuraiCombatPaths.Root;
         const string Anim = Root + "/Animations/Nioh3";
         const string Config = Root + "/Config/Nioh3/";
         public const string HighName = "Nioh3_FrostMoon_High_16000";
@@ -37,7 +37,7 @@ namespace OCDesign.EditorTools
             BindStance(high, highAction); BindStance(mid, midAction);
             SamuraiKiPulseSetup.EnableFrostMoon();
 
-            var contents = PrefabUtility.LoadPrefabContents(SamuraiCombatSetup.PlayerPath);
+            var contents = PrefabUtility.LoadPrefabContents(SamuraiCombatPaths.PlayerPath);
             try
             {
                 var actor = contents.GetComponent<SamuraiCombatant>();
@@ -54,7 +54,7 @@ namespace OCDesign.EditorTools
                     changed |= SamuraiBladeVfxSetup.EnsureAttackProfile(ribbon, highAction, .10f, 1f, 1f);
                     changed |= SamuraiBladeVfxSetup.EnsureAttackProfile(ribbon, midAction, .10f, 1f, 1f);
                 }
-                if (changed) PrefabUtility.SaveAsPrefabAsset(contents, SamuraiCombatSetup.PlayerPath);
+                if (changed) PrefabUtility.SaveAsPrefabAsset(contents, SamuraiCombatPaths.PlayerPath);
             }
             finally { PrefabUtility.UnloadPrefabContents(contents); }
             SamuraiFrostMoonEffectsSetup.Install();

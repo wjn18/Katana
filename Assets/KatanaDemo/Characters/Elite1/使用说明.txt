@@ -1,3 +1,5 @@
+2026-11-26 正式庭院与 Enemy1 选敌测试场使用 Prefabs/Elite1_Tripo.prefab。双手重锤「月闩」位于 Models/Elite1_MoonLatch.glb，数码环由 EliteHammer 上的 EliteMoonLatchDial 驱动。
+
 Elite1／镇门鬼将，2026-10-27 当前骨骼版
 
 完整角色：Prefabs/Elite1.prefab；正式场景SamuraiCombat/Scenes/SamuraiCombatDemo.unity。

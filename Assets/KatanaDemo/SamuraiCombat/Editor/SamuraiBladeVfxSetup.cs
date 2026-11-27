@@ -9,17 +9,17 @@ namespace OCDesign.EditorTools
     /// <summary>只装配打刀刀光；不重建角色、动画、动作配置或场景。</summary>
     public static class SamuraiBladeVfxSetup
     {
-        public const string MaterialPath = SamuraiCombatSetup.Root + "/VFX/SamuraiBladeWind.mat";
-        const string VfxPath = SamuraiCombatSetup.Root + "/VFX/";
+        public const string MaterialPath = SamuraiCombatPaths.Root + "/VFX/SamuraiBladeWind.mat";
+        const string VfxPath = SamuraiCombatPaths.Root + "/VFX/";
 
         [MenuItem("Katana/Samurai/Effects/Install Blade Wind")]
         public static void Install()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("请在 Edit 模式装配刀光。");
-            string folder = SamuraiCombatSetup.Root + "/VFX";
+            string folder = SamuraiCombatPaths.Root + "/VFX";
             if (!AssetDatabase.IsValidFolder(folder))
-                AssetDatabase.CreateFolder(SamuraiCombatSetup.Root, "VFX");
+                AssetDatabase.CreateFolder(SamuraiCombatPaths.Root, "VFX");
             var material = AssetDatabase.LoadAssetAtPath<Material>(MaterialPath);
             if (!material)
             {
@@ -33,8 +33,8 @@ namespace OCDesign.EditorTools
             }
             var normalMaterial = AssetDatabase.LoadAssetAtPath<Material>(VfxPath + "SamuraiBladeWindLight.mat");
             if (!normalMaterial) throw new InvalidOperationException("缺少普通攻击刀光材质 SamuraiBladeWindLight。");
-            InstallActor(SamuraiCombatSetup.PlayerPath, material, normalMaterial);
-            InstallActor(SamuraiCombatSetup.EnemyPath, material, normalMaterial);
+            InstallActor(SamuraiCombatPaths.PlayerPath, material, normalMaterial);
+            InstallActor(SamuraiCombatPaths.EnemyPath, material, normalMaterial);
             AssetDatabase.SaveAssetIfDirty(material);
         }
 
@@ -96,6 +96,7 @@ namespace OCDesign.EditorTools
             profiles.InsertArrayElementAtIndex(index);
             var entry = profiles.GetArrayElementAtIndex(index);
             entry.FindPropertyRelative("attack").objectReferenceValue = action;
+            entry.FindPropertyRelative("useDamageWindows").boolValue = defaults.useDamageWindows;
             entry.FindPropertyRelative("emissionWindow").vector2Value = defaults.emissionWindow;
             entry.FindPropertyRelative("lifetime").floatValue = defaults.lifetime;
             entry.FindPropertyRelative("strength").floatValue = defaults.strength;
