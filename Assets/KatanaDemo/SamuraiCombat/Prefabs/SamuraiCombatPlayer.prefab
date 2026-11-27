@@ -2431,6 +2431,7 @@ MonoBehaviour:
   enableVisuals: 1
   enableSound: 1
   sparkSeconds: 0.18
+  blockSparkStretch: 1.32
   recoverySeconds: 0.76
   visualScale: 1.4
   intensity: 1.9

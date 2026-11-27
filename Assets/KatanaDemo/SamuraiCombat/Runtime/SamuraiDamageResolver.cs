@@ -62,25 +62,31 @@ namespace OCDesign.Samurai
             }
             if (!profile.parryOnlyDefense && (reactions.IsGuarding || attackGuard) && front && !hit.Unblockable)
             {
-                if (toughness != null)
+                float fraction = Mathf.Clamp01(hit.GuardDamageFraction);
+                if (toughness == null)
                 {
-                    bool broken = toughness.Contact(hit, now, toughnessReaction.ActionStaggerResistance, true);
-                    if (broken) { toughnessReaction.ReactToToughnessBreak(); return SamuraiHitResult.GuardBroken; }
-                    if (!attackGuard) ReactToGuard(false, hit);
-                    return SamuraiHitResult.Blocked;
+                    vitals.Spend(hit.StaminaDamage, now);
+                    if (vitals.Stamina <= .001f)
+                    {
+                        vitals.Damage(damage * Mathf.Max(fraction, profile.guardBreakDamageMultiplier));
+                        if (vitals.Health <= 0f) return Kill();
+                        if (reactions is ISamuraiGuardBreakReaction guardBreak) guardBreak.ReactToGuardBreak(hit);
+                        else reactions.ReactToGuardBreak();
+                        return SamuraiHitResult.GuardBroken;
+                    }
                 }
-                vitals.Spend(hit.StaminaDamage, now);
-                if (vitals.Stamina > .001f)
+                if (fraction > 0f)
                 {
-                    // 冬月起手挡住攻击后继续本招；零精、死亡仍走原破防/死亡分支。
-                    if (!attackGuard) ReactToGuard(false, hit);
-                    return SamuraiHitResult.Blocked;
+                    vitals.Damage(damage * fraction);
+                    if (vitals.Health <= 0f) return Kill();
                 }
-                vitals.Damage(damage * profile.guardBreakDamageMultiplier);
-                if (vitals.Health <= 0f) return Kill();
-                if (reactions is ISamuraiGuardBreakReaction guardBreak) guardBreak.ReactToGuardBreak(hit);
-                else reactions.ReactToGuardBreak();
-                return SamuraiHitResult.GuardBroken;
+                if (toughness != null && toughness.Contact(hit, now, toughnessReaction.ActionStaggerResistance, true))
+                {
+                    toughnessReaction.ReactToToughnessBreak();
+                    return SamuraiHitResult.GuardBroken;
+                }
+                if (!attackGuard) ReactToGuard(false, hit);
+                return SamuraiHitResult.Blocked;
             }
             vitals.Damage(damage);
             vitals.DelayRecovery(now);

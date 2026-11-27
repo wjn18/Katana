@@ -90,7 +90,7 @@ namespace OCDesign.Samurai
         [HideInInspector] public int attackVolumeConfigurationVersion;
 
         [Header("末击地面冲击波")]
-        [Tooltip("波前材质。冲击波与最后一击共用伤害、格挡和单目标命中次数。")]
+        [Tooltip("波头材质。冲击波与末击共用基础伤害和单目标命中次数。")]
         public Material groundWaveMaterial;
         [Tooltip("锤势送出时的动画相位，可早于末击的近身命中窗。")]
         [Range(0f, 1f)] public float groundWavePhase;
@@ -100,6 +100,8 @@ namespace OCDesign.Samurai
         public Vector2 groundWaveRadii;
         [Range(0f, 90f)] public float groundWaveHalfAngle;
         [Min(0f)] public float groundWaveSpeed;
+        [Tooltip("普通格挡挡住波头时承受的生命伤害比例，0.3 表示减伤 70%。")]
+        [Range(0f, 1f)] public float groundWaveGuardDamageFraction;
 
         [Header("胶囊位移")]
         [Tooltip("由原始动画根运动驱动水平位移，经CharacterController碰撞；忽略固定跨步与接近减速。")]

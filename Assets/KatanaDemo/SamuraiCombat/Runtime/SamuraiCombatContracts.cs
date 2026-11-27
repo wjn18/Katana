@@ -97,6 +97,8 @@ namespace OCDesign.Samurai
     public struct SamuraiDamageHit
     {
         public float Damage, StaminaDamage;
+        /// <summary>普通格挡后仍计入生命的伤害比例。默认 0 表示可完全格挡。</summary>
+        public float GuardDamageFraction;
         public float ToughnessDamage, ImpactStrength;
         public float KnockbackDistance, KnockbackSeconds;
         public bool Unblockable;

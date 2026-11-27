@@ -13,8 +13,10 @@ namespace OCDesign.Samurai
         [SerializeField] Shader sparkShader;
         [SerializeField] bool enableVisuals = true;
         [SerializeField] bool enableSound = true;
-        [Tooltip("保留旧碰撞亮芯时间；飞溅与回收有独立寿命。")]
+        [Tooltip("交击亮芯的基础时长。普通格挡的余光另受火星延伸倍率调节。")]
         [SerializeField, Range(.1f, .3f)] float sparkSeconds = .18f;
+        [Tooltip("普通格挡长火星的延伸倍率。余光时长的增幅为长度增幅的一半。")]
+        [SerializeField, Range(1f, 1.35f)] float blockSparkStretch = 1f;
         [SerializeField, Range(.6f, 1f)] float recoverySeconds = .76f;
         [SerializeField, Range(.3f, 2f)] float visualScale = 1.4f;
         [SerializeField, Range(.3f, 3f)] float intensity = 1.9f;
@@ -155,10 +157,12 @@ namespace OCDesign.Samurai
             lastClock = clock; hasClock = true;
             UpdateAudio();
             ActiveBurstCount = ActiveRecoveryCount = 0;
+            float blockStretch = Mathf.Clamp(blockSparkStretch, 1f, 1.35f);
+            float blockTimeScale = Mathf.Lerp(1f, blockStretch, .5f);
             for (int i = 0; i < bursts.Length; i++)
             {
                 float age = clock - bursts[i].started;
-                float duration = bursts[i].recovery ? Mathf.Clamp(recoverySeconds, .6f, 1f) : bursts[i].perfect ? .46f : .32f;
+                float duration = bursts[i].recovery ? Mathf.Clamp(recoverySeconds, .6f, 1f) : bursts[i].perfect ? .46f : .32f * blockTimeScale;
                 if (bursts[i].active && (age < 0f || age >= duration)) bursts[i].active = false;
                 if (!bursts[i].active) continue;
                 ActiveBurstCount++;
@@ -174,7 +178,12 @@ namespace OCDesign.Samurai
             vertices.Clear(); colors.Clear(); uv0.Clear(); uv1.Clear(); indices.Clear();
             Vector3 target = RecoveryCenter();
             for (int i = 0; i < bursts.Length; i++)
-                if (bursts[i].active) BuildBurst(bursts[i], clock - bursts[i].started, target);
+            {
+                var burst = bursts[i];
+                if (!burst.active) continue;
+                float age = clock - burst.started;
+                BuildBurst(burst, burst.perfect ? age : age / blockTimeScale, target, blockStretch);
+            }
             mesh.Clear(false);
             mesh.SetVertices(vertices); mesh.SetColors(colors);
             mesh.SetUVs(0, uv0); mesh.SetUVs(1, uv1); mesh.SetTriangles(indices, 0, false);
@@ -205,7 +214,7 @@ namespace OCDesign.Samurai
             return center - Vector3.up * .07f - viewForward * .16f;
         }
 
-        void BuildBurst(Burst burst, float age, Vector3 target)
+        void BuildBurst(Burst burst, float age, Vector3 target, float blockStretch)
         {
             float scale = Mathf.Clamp(visualScale, .3f, 2f);
             // 偏移只在命中时快照，镜头和角色后续移动不会拖着爆裂起点走。
@@ -243,7 +252,7 @@ namespace OCDesign.Samurai
                         + burst.forward * ((Hash(seed + 1f) - .5f) * .32f)).normalized;
                     Vector3 side = Vector3.Cross(viewForward, ray).normalized;
                     if (side.sqrMagnitude < .01f) side = viewUp;
-                    float length = (burst.perfect ? Mathf.Lerp(.35f, .76f, Hash(seed + 2f)) : Mathf.Lerp(.27f, .50f, Hash(seed + 2f))) * scale;
+                    float length = (burst.perfect ? Mathf.Lerp(.35f, .76f, Hash(seed + 2f)) : Mathf.Lerp(.27f, .50f * blockStretch, Hash(seed + 2f))) * scale;
                     float width = Mathf.Lerp(.008f, .021f, Hash(seed + 3f)) * scale;
                     Vector3 tail = center + ray * .025f * scale;
                     Vector3 head = center + ray * length * (1f + age * 3f);
@@ -252,6 +261,7 @@ namespace OCDesign.Samurai
                 }
             }
             int count = burst.perfect ? 46 : 22;
+            float maxTrailSeconds = burst.perfect ? .043f : .043f * blockStretch;
             for (int i = 0; i < count; i++)
             {
                 float seed = burst.seed * 31.17f + i * 7.91f;
@@ -261,9 +271,9 @@ namespace OCDesign.Samurai
                 float angle = i * 2.399963f + burst.seed * .63f;
                 Vector3 direction = (burst.right * Mathf.Cos(angle) + burst.up * Mathf.Sin(angle) * .88f
                     + burst.forward * ((Hash(seed + 2f) - .5f) * .8f)).normalized;
-                float radius = (burst.perfect ? Mathf.Lerp(.38f, .91f, Hash(seed + 3f)) : Mathf.Lerp(.23f, .52f, Hash(seed + 3f))) * scale;
+                float radius = (burst.perfect ? Mathf.Lerp(.38f, .91f, Hash(seed + 3f)) : Mathf.Lerp(.23f, .52f * blockStretch, Hash(seed + 3f))) * scale;
                 Vector3 head = SparkPosition(center, direction, a, radius);
-                Vector3 tail = SparkPosition(center, direction, Mathf.Max(0f, a - Mathf.Lerp(.018f, .043f, Hash(seed + 8f))), radius);
+                Vector3 tail = SparkPosition(center, direction, Mathf.Max(0f, a - Mathf.Lerp(.018f, maxTrailSeconds, Hash(seed + 8f))), radius);
                 Vector3 along = (head - tail) * .5f;
                 if (along.sqrMagnitude < .000006f) along = direction * .003f * scale;
                 Vector3 side = Vector3.Cross(viewForward, along).normalized;

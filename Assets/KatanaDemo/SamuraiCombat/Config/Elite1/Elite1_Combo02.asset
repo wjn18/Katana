@@ -1206,6 +1206,7 @@ MonoBehaviour:
   groundWaveRadii: {x: 2.4, y: 8.5}
   groundWaveHalfAngle: 22
   groundWaveSpeed: 13
+  groundWaveGuardDamageFraction: 0.3
   useRootMotion: 1
   rootMotionX:
     serializedVersion: 2

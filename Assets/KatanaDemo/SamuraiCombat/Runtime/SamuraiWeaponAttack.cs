@@ -109,6 +109,13 @@ namespace OCDesign.Samurai
             if (!sampleValid) { previousBase = currentBase; previousTip = currentTip; }
             for (int windowIndex = 0; windowIndex < strike.DamageWindowCount; windowIndex++)
             {
+                // 波头和末锤同帧碰到同一目标时，按波头的格挡规则结算一次。
+                if (strike.groundWaveMaterial && windowIndex == strike.DamageWindowCount - 1)
+                {
+                    if (!CanContinue(revision, canContinue)) return;
+                    SampleGroundWave(normalized, strike, windowIndex, canContinue, revision);
+                    if (!CanContinue(revision, canContinue)) return;
+                }
                 if (windowIndex < hitWindowIndex) continue;
                 Vector2 window = strike.GetDamageWindow(windowIndex);
                 if (window.y <= window.x || normalized < window.x || previousNormalized > window.y) continue;
@@ -178,29 +185,27 @@ namespace OCDesign.Samurai
             }
             // 回调可能弹反、切换招式或复位，不能将旧轨迹写回新一招。
             if (!CanContinue(revision, canContinue)) return;
-            if (strike.groundWaveMaterial)
-            {
-                if (!groundWaveReleased && normalized >= strike.groundWavePhase)
-                {
-                    groundWaveReleased = true;
-                    float at = Mathf.InverseLerp(previousNormalized, normalized, strike.groundWavePhase);
-                    Quaternion facing = Quaternion.Slerp(previousOwnerRotation, owner.DamageRoot.rotation, at)
-                        * Quaternion.Euler(0f, strike.groundWaveYaw, 0f);
-                    groundWave = SamuraiStrikeWave.Launch(strike, owner.DamageRoot,
-                        Vector3.Lerp(previousOwnerPosition, owner.DamageRoot.position, at), facing, profile.obstructionMask, this);
-                }
-                if (groundWave != null)
-                {
-                    windowContacts.Clear();
-                    groundWave.Sample(normalized, profile.hitMask, this, windowContacts);
-                    ResolveContacts(windowContacts, strike, strike.DamageWindowCount - 1, groundWave.Origin + Vector3.up * .35f,
-                        canContinue, revision, default, false, groundWave.Origin);
-                    if (!CanContinue(revision, canContinue)) return;
-                }
-            }
             previousBase = currentBase; previousTip = currentTip; previousNormalized = normalized; sampleValid = hasEndpoints; historyValid = true;
             previousOwnerPosition = owner.DamageRoot.position;
             previousOwnerRotation = owner.DamageRoot.rotation;
+        }
+
+        void SampleGroundWave(float normalized, SamuraiActionDefinition strike, int windowIndex, Func<bool> canContinue, uint revision)
+        {
+            if (!groundWaveReleased && normalized >= strike.groundWavePhase)
+            {
+                groundWaveReleased = true;
+                float at = Mathf.InverseLerp(previousNormalized, normalized, strike.groundWavePhase);
+                Quaternion facing = Quaternion.Slerp(previousOwnerRotation, owner.DamageRoot.rotation, at)
+                    * Quaternion.Euler(0f, strike.groundWaveYaw, 0f);
+                groundWave = SamuraiStrikeWave.Launch(strike, owner.DamageRoot,
+                    Vector3.Lerp(previousOwnerPosition, owner.DamageRoot.position, at), facing, profile.obstructionMask, this);
+            }
+            if (groundWave == null) return;
+            windowContacts.Clear();
+            groundWave.Sample(normalized, profile.hitMask, this, windowContacts);
+            ResolveContacts(windowContacts, strike, windowIndex, groundWave.Origin + Vector3.up * .35f,
+                canContinue, revision, default, false, waveOrigin: groundWave.Origin);
         }
 
         bool TryEndpoints(SamuraiActionDefinition strike, out Vector3 from, out Vector3 to)
@@ -288,7 +293,7 @@ namespace OCDesign.Samurai
         static bool FiniteRangePoint(Vector3 p) => SamuraiAttackVolume.Finite(p.x) && SamuraiAttackVolume.Finite(p.y) && SamuraiAttackVolume.Finite(p.z);
 
         void ResolveContacts(IReadOnlyList<WeaponTrailContact> contacts, SamuraiActionDefinition strike, int windowIndex,
-            Vector3 bodyPoint, Func<bool> canContinue, uint revision, WeaponTrailSweep sweep, bool swept, Vector3? sourcePosition = null)
+            Vector3 bodyPoint, Func<bool> canContinue, uint revision, WeaponTrailSweep sweep, bool swept, Vector3? waveOrigin = null)
         {
             // 浪头可能先于末锤的近身命中窗抵达。两者共用这次出招的命中记录。
             var hitTargets = strike.groundWaveMaterial && windowIndex == strike.DamageWindowCount - 1 ? finalWaveTargets : targets;
@@ -304,12 +309,13 @@ namespace OCDesign.Samurai
                 SamuraiHitResult result = target.ReceiveHit(new SamuraiDamageHit
                 {
                     Damage = strike.damage * swingDamageMultiplier, StaminaDamage = strike.staminaDamage, Unblockable = strike.unblockable,
+                    GuardDamageFraction = waveOrigin.HasValue ? strike.groundWaveGuardDamageFraction : 0f,
                     IsCritical = criticalSwing,
                     ToughnessDamage = strike.ToughnessDamageAt(windowIndex), ImpactStrength = strike.ImpactStrengthAt(windowIndex),
                     KnockbackDistance = strike.knockbackDistance, KnockbackSeconds = strike.knockbackSeconds,
                     BladeMotion = contact.HasMotion ? contact.Motion : ContactMotion(sweep, contact.Point, swept ? contact.Time : 1f),
                     GuardReactionSide = strike.guardReactionSide,
-                    SourcePosition = sourcePosition ?? owner.DamageRoot.position, Point = contact.Point, Source = owner
+                    SourcePosition = waveOrigin ?? owner.DamageRoot.position, Point = contact.Point, Source = owner
                 });
                 ContactResolved?.Invoke(target, result, contact.Point);
                 if (!CanContinue(revision, canContinue)) return;
