@@ -28,12 +28,13 @@ namespace OCDesign.Samurai
         private bool sheatheLatched;
         private int suppressedFrame = -1;
         private SamuraiInputFrame lastFrame;
+        private System.Func<SamuraiInputFrame> sceneInput;
         private PointerEventData uiPointer;
         private EventSystem uiEventSystem;
         private readonly List<RaycastResult> uiPointerHits = new List<RaycastResult>(8);
         private readonly SamuraiPlayerPresentation presentation = new SamuraiPlayerPresentation();
 
-        public bool HasCursorCapture => isActiveAndEnabled && !suspended && !paused &&
+        public bool HasCursorCapture => sceneInput == null && isActiveAndEnabled && !suspended && !paused &&
             hasFocus && ownsCursor && Cursor.lockState == CursorLockMode.Locked;
         public SamuraiInputFrame LastFrame => lastFrame;
 
@@ -147,7 +148,7 @@ namespace OCDesign.Samurai
 
         private void Update()
         {
-            lastFrame = ReadFrame();
+            lastFrame = sceneInput != null ? sceneInput() : ReadFrame();
             if (actor == null) return;
             if (lastFrame.resetPressed)
             {
@@ -159,6 +160,21 @@ namespace OCDesign.Samurai
                 return;
             }
             actor.Tick(lastFrame, Time.deltaTime);
+        }
+
+        // Scripted movement goes through the same motor and animation tick as keyboard movement.
+        internal void SetSceneInput(System.Func<SamuraiInputFrame> reader)
+        {
+            sceneInput = reader;
+            lastFrame = default;
+            sheatheLatched = false;
+            waitForMouseRelease = true;
+            suppressedFrame = Time.frameCount;
+            if (reader != null)
+            {
+                actor.CancelInput();
+                if (targetLock != null) targetLock.ClearLock();
+            }
         }
 
         public void ResetTrainingOpponents()

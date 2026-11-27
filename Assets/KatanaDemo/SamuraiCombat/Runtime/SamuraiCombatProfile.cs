@@ -35,6 +35,21 @@ namespace OCDesign.Samurai
         public AnimationClip[] hitLeftReactions = new AnimationClip[3];
         [Min(0f)] public float hitMediumStaminaDamage = 35f;
         [Min(0f)] public float hitHeavyStaminaDamage = 55f;
+        [Header("受击后退与倒地")]
+        [Tooltip("横轴为本段冲击力，纵轴为无阻挡击退米数。与攻击自身的击退距离取较大值。")]
+        public AnimationCurve receivedKnockbackByImpact;
+        public AnimationClip knockdownFall;
+        public AnimationClip knockdownGrounded;
+        public AnimationClip knockdownRise;
+        [Min(1f)] public float knockdownImpactThreshold = 70f;
+        [Min(.05f)] public float knockdownGroundedSeconds = .35f;
+        public bool CanBeKnockedDown => knockdownFall != null && knockdownGrounded != null && knockdownRise != null;
+        public bool IsKnockdownHit(SamuraiDamageHit hit) => CanBeKnockedDown && hit.Damage > 0f
+            && hit.ImpactStrength >= knockdownImpactThreshold;
+        [Tooltip("扛住玩家攻击后，腰背顺来击方向偏转的峰值角度。0 关闭轻晃。")]
+        [Range(0f, 45f)] public float resistedHitFlinchDegrees = 7.5f;
+        [Tooltip("从受击到腰背回正的总时间（秒）。")]
+        [Range(0f, .5f)] public float resistedHitFlinchSeconds = .15f;
         public AnimationClip death;
         [Tooltip("死亡时停用角色胶囊，尸体不阻挡玩家；根位置停止物理移动，死亡动画继续，复位恢复原启用状态。")]
         public bool disableCollisionOnDeath;
@@ -86,13 +101,16 @@ namespace OCDesign.Samurai
         [Range(0f, 1f)] public float toughnessGuardDamageMultiplier = .7f;
         [Range(0f, 1f)] public float toughnessPerfectGuardDamageMultiplier = .25f;
         [Range(0f, 1f)] public float deflectedToughnessFraction = .25f;
+        [Tooltip("倒伏保持和处决窗口的时长，从进入跪姿循环开始计时。")]
         [Min(.1f)] public float toughnessBreakSeconds = 3f;
         [Range(0f, 1f)] public float toughnessBrokenPose = .55f;
         [Tooltip("使用既有被弹反片段定格与恢复，避免倒地过渡中的腾空姿势。")]
         public bool toughnessBreakUsesDeflected;
-        [Tooltip("进入破韧时生命至少50%使用的倒伏保持循环；需ToughnessBrokenHealthy状态。未配置或缺状态时沿用原定格，不改变失衡和恢复时长。")]
+        [Tooltip("全血量共用的跪地进入动作。受击起手后接此片段，再进入低位跪姿和起身。留空时按生命选择原倒伏分支。")]
+        public AnimationClip toughnessKneelEntry;
+        [Tooltip("按生命分支选择倒伏时，生命至少 50% 使用此循环。对应 ToughnessBrokenHealthy 状态。")]
         public AnimationClip toughnessBrokenHealthyLoop;
-        [Tooltip("进入破韧时生命低于50%使用的倒伏保持循环；需ToughnessBrokenLowHealth状态。本次失衡期间跨越生命阈值不切换。")]
+        [Tooltip("低血量分支和共用跪地进入动作的目标循环。对应 ToughnessBrokenLowHealth 状态。")]
         public AnimationClip toughnessBrokenLowHealthLoop;
         [Tooltip("N7倒伏结束后的完整起身片段；需ToughnessGetupHealthy状态。缺失时保留原恢复动作。")]
         public AnimationClip toughnessGetupHealthy;
@@ -171,6 +189,10 @@ namespace OCDesign.Samurai
         [Min(0f)] public float sprintAttackMinRunSeconds = .15f;
         [Min(0f)] public float guardWalkSpeed = 0.65f;
         [Min(0f)] public float turnSpeed = 720f;
+        [Tooltip("走跑和锁定转身的角速度缓动时间（秒）。0 使用恒定转速。")]
+        [Range(0f, .25f)] public float turnSmoothTime;
+        [Tooltip("起手时模型转到出招方向的最长时间（秒），按招式准备段缩短。0 为立即转身。")]
+        [Range(0f, .25f)] public float actionTurnBlendSeconds;
         [Tooltip("仅角色身体之间的前向留距（世界米）；从胶囊中心向前延伸，不改变环境碰撞、受击范围或侧后方宽度。0沿用原身体碰撞。")]
         [Min(0f)] public float bodyForwardClearance;
         [Tooltip("前向留距仅对不高于此世界胶囊高度的敌方角色生效；大型角色保持原身体碰撞。")]

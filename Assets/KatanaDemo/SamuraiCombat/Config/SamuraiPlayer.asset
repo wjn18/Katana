@@ -49,6 +49,64 @@ MonoBehaviour:
   - {fileID: 7400000, guid: 0e8f2cbc4afe241468e41984c11a6e24, type: 2}
   hitMediumStaminaDamage: 35
   hitHeavyStaminaDamage: 55
+  receivedKnockbackByImpact:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0.26
+      inSlope: 0
+      outSlope: 0.003333334
+      tangentMode: 69
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 30
+      value: 0.36
+      inSlope: 0.003333334
+      outSlope: 0.02
+      tangentMode: 69
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 50
+      value: 0.76
+      inSlope: 0.02
+      outSlope: 0.022000004
+      tangentMode: 69
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 70
+      value: 1.2
+      inSlope: 0.022000004
+      outSlope: 0.036666665
+      tangentMode: 69
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 85
+      value: 1.75
+      inSlope: 0.036666665
+      outSlope: 0
+      tangentMode: 69
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  knockdownFall: {fileID: 8791954263194582954, guid: 34368b982c86ea647bf9f8a2d3a21245, type: 3}
+  knockdownGrounded: {fileID: 5826557733320977955, guid: f8f44265794e3f9459b524bcdbcea8e5, type: 3}
+  knockdownRise: {fileID: 7400000, guid: d534ad9d409e81d41b841fb41c1fbbf5, type: 2}
+  knockdownImpactThreshold: 70
+  knockdownGroundedSeconds: 0.35
+  resistedHitFlinchDegrees: 7.5
+  resistedHitFlinchSeconds: 0.15
   death: {fileID: 7400000, guid: 0807b302930951442afd88f76150e447, type: 2}
   disableCollisionOnDeath: 0
   charge: {fileID: 7400000, guid: 0840dab900551d840b7ce4605ba0e4be, type: 2}
@@ -3102,6 +3160,7 @@ MonoBehaviour:
   toughnessBreakSeconds: 3
   toughnessBrokenPose: 0.55
   toughnessBreakUsesDeflected: 0
+  toughnessKneelEntry: {fileID: 0}
   toughnessBrokenHealthyLoop: {fileID: 0}
   toughnessBrokenLowHealthLoop: {fileID: 0}
   toughnessGetupHealthy: {fileID: 0}
@@ -3157,6 +3216,8 @@ MonoBehaviour:
   sprintAttackMinRunSeconds: 0.15
   guardWalkSpeed: 0
   turnSpeed: 720
+  turnSmoothTime: 0.065
+  actionTurnBlendSeconds: 0.16
   bodyForwardClearance: 0.5
   bodyForwardClearanceMaxTargetHeight: 2.2
   locomotionDirectionHysteresis: 7

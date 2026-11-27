@@ -24,9 +24,12 @@ namespace OCDesign.Samurai
         [Min(0f)] public float damage = 20f;
         [Min(0f)] public float staminaDamage = 25f;
         [Min(0f)] public float staminaCost = 14f;
-        [Header("攻击前摇播放速率")]
-        [Tooltip("只作用于首个伤害窗之前；挥击与收招恢复1倍，不修改源片段/伤害窗口。")]
-        [Range(.1f, 1f)] public float attackWindupSpeed = 1f;
+        const float MaximumWindupSpeed = 2f;
+        [Header("攻击播放速率")]
+        [Tooltip("整招的基础播放倍率。动作、根位移和命中窗按同一动画进度推进。")]
+        [Range(.1f, 3f)] public float attackSpeed = 1f;
+        [Tooltip("首个伤害窗开始前，在基础播放倍率上再乘以此值。")]
+        [Range(.1f, MaximumWindupSpeed)] public float attackWindupSpeed = 1f;
         [HideInInspector] public int windupConfigurationVersion;
         [Header("韧性伤害与硬直冲击，独立于生命/精力伤害")]
         [Min(0f)] public float toughnessDamage;
@@ -47,6 +50,8 @@ namespace OCDesign.Samurai
         [Min(.01f)] public float knockbackSeconds = .18f;
 
         [Header("命中与连段")]
+        [Tooltip("玩家实际命中时的径向模糊强度。0关闭，每次出招最多触发一次。")]
+        [Range(0f, 1f)] public float hitRadialBlur;
         [Range(0f, 1f)] public float damageStart = 0.22f;
         [Range(0f, 1f)] public float damageEnd = 0.48f;
         [Tooltip("整段动画的归一化时间：X起始、Y结束，秒数=相位×Clip时长。留空沿用Damage Start/End。区域与真实武器轨迹共用此门控；收招误伤应调整本窗。按时间排序且不重叠，每窗对同一目标只命中一次。")]
@@ -84,6 +89,18 @@ namespace OCDesign.Samurai
         public SamuraiAttackVolume[] attackVolumes = new SamuraiAttackVolume[0];
         [HideInInspector] public int attackVolumeConfigurationVersion;
 
+        [Header("末击地面冲击波")]
+        [Tooltip("波前材质。冲击波与最后一击共用伤害、格挡和单目标命中次数。")]
+        public Material groundWaveMaterial;
+        [Tooltip("锤势送出时的动画相位，可早于末击的近身命中窗。")]
+        [Range(0f, 1f)] public float groundWavePhase;
+        [Tooltip("起浪时相对角色正前方的水平角度（度）。")]
+        [Range(-180f, 180f)] public float groundWaveYaw;
+        [Tooltip("沿锁定方向传播的起始半径与终止半径（米）。")]
+        public Vector2 groundWaveRadii;
+        [Range(0f, 90f)] public float groundWaveHalfAngle;
+        [Min(0f)] public float groundWaveSpeed;
+
         [Header("胶囊位移")]
         [Tooltip("由原始动画根运动驱动水平位移，经CharacterController碰撞；忽略固定跨步与接近减速。")]
         public bool useRootMotion;
@@ -91,6 +108,16 @@ namespace OCDesign.Samurai
         public AnimationCurve rootMotionX = new AnimationCurve();
         [Tooltip("原始根骨相对起点的Z位移，单位米；保留负向回收及完整时间曲线。")]
         public AnimationCurve rootMotionZ = new AnimationCurve();
+        [Tooltip("腾空动作的胶囊离地高度（米）。空曲线使用角色重力，横轴与水平根位移一致。")]
+        public AnimationCurve rootMotionHeight;
+        [Tooltip("可变滞空段的起止动画相位（0～1），应在落锤提示之前结束。")]
+        public Vector2 hoverWindow;
+        [Tooltip("完成这段滞空姿态的最短、最长游戏秒数。每次出招取一次，零关闭。")]
+        public Vector2 hoverSecondsRange;
+        [Tooltip("腾空中再次取样目标位置的动画相位。落锤时沿已定轨迹完成修正。")]
+        [Range(0f, 1f)] public float landingAimPhase;
+        [Tooltip("相对原锤击落点最多可改落几米。零关闭二次定位。")]
+        [Min(0f)] public float landingAimDistance;
         [Tooltip("对原根骨水平轨迹统一倍乘，时长不变，位移速度同比变化；不修改源曲线。")]
         [Min(0f)] public float rootMotionDistanceMultiplier = 1f;
         [HideInInspector] public int enemyRootMotionConfigurationVersion;
@@ -115,9 +142,32 @@ namespace OCDesign.Samurai
 
         public float Duration => clip != null ? Mathf.Max(0.02f, clip.length) : 0.02f;
         public float WindupEnd => Mathf.Clamp01(GetDamageWindow(0).x);
-        public float AttackPlaybackSpeed(float normalized) => normalized < WindupEnd
-            ? Mathf.Clamp(attackWindupSpeed, .1f, 1f) : 1f;
-        public float PlaybackDuration => Duration * (1f - WindupEnd + WindupEnd / Mathf.Clamp(attackWindupSpeed, .1f, 1f));
+        float WindupSpeed => Mathf.Clamp(attackWindupSpeed, .1f, MaximumWindupSpeed);
+        float BaseAttackSpeed => attackSpeed > 0f ? Mathf.Clamp(attackSpeed, .1f, 3f) : 1f;
+        public float AttackPlaybackSpeed(float normalized) => BaseAttackSpeed * (normalized < WindupEnd ? WindupSpeed : 1f);
+        internal float RollHoverPlaybackSpeed()
+        {
+            if (!(hoverSecondsRange.x > 0f && hoverSecondsRange.y >= hoverSecondsRange.x) || float.IsInfinity(hoverSecondsRange.y)
+                || !(hoverWindow.x >= 0f && hoverWindow.y > hoverWindow.x && hoverWindow.y <= WindupEnd)) return 0f;
+            float seconds = UnityEngine.Random.Range(hoverSecondsRange.x, hoverSecondsRange.y);
+            return Duration * (hoverWindow.y - hoverWindow.x) / seconds;
+        }
+
+        internal float PlaybackSpeedForFrame(float phase, float hoverSpeed, float deltaTime)
+        {
+            float usualSpeed = AttackPlaybackSpeed(phase);
+            if (hoverSpeed <= 0f || phase >= hoverWindow.y) return usualSpeed;
+            if (deltaTime <= 0f) return phase >= hoverWindow.x ? hoverSpeed : usualSpeed;
+
+            // 跨越滞空边界的帧，按帧内实际处于滞空段的时间混合速度。
+            float clipSeconds = Duration;
+            float before = Mathf.Max(0f, hoverWindow.x - phase) * clipSeconds / usualSpeed;
+            float remaining = (hoverWindow.y - Mathf.Max(phase, hoverWindow.x)) * clipSeconds / hoverSpeed;
+            float inHover = Mathf.Clamp(deltaTime - before, 0f, remaining);
+            return Mathf.Lerp(usualSpeed, hoverSpeed, inHover / deltaTime);
+        }
+
+        public float PlaybackDuration => Duration * (1f - WindupEnd + WindupEnd / WindupSpeed) / BaseAttackSpeed;
         public int DamageWindowCount => damageWindows != null && damageWindows.Length > 0 ? damageWindows.Length : 1;
         public float ToughnessDamageAt(int index) => toughnessDamageByWindow != null && toughnessDamageByWindow.Length == DamageWindowCount
             ? Mathf.Max(0f, toughnessDamageByWindow[Mathf.Clamp(index, 0, DamageWindowCount - 1)]) : Mathf.Max(0f, toughnessDamage);
@@ -142,11 +192,13 @@ namespace OCDesign.Samurai
         public bool IsUsable => clip != null && !string.IsNullOrWhiteSpace(stateName);
         public string DisplayName => string.IsNullOrWhiteSpace(displayName) ? stateName : displayName;
         public float RootMotionCurveTimeScale => enemyRootMotionConfigurationVersion >= 1 ? Duration : 1f;
+        public float FlightHeight(float normalizedTime) => rootMotionHeight != null && rootMotionHeight.length > 0
+            ? Mathf.Max(0f, rootMotionHeight.Evaluate(Mathf.Clamp01(normalizedTime) * RootMotionCurveTimeScale)) : 0f;
         public Vector3 RootMotionPosition(float normalizedTime) => new Vector3(
             rootMotionX != null ? rootMotionX.Evaluate(Mathf.Clamp01(normalizedTime) * RootMotionCurveTimeScale) : 0f, 0f,
             rootMotionZ != null ? rootMotionZ.Evaluate(Mathf.Clamp01(normalizedTime) * RootMotionCurveTimeScale) : 0f) *
             (float.IsNaN(rootMotionDistanceMultiplier) || float.IsInfinity(rootMotionDistanceMultiplier)
-                ? 1f : Mathf.Max(0f, rootMotionDistanceMultiplier));
+                ? 1f : Mathf.Max(0f, rootMotionDistanceMultiplier)) + Vector3.up * FlightHeight(normalizedTime);
         public float StepFraction(float normalizedTime)
         {
             float start = Mathf.Clamp01(stepStart);

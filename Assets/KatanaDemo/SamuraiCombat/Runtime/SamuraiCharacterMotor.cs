@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace OCDesign.Samurai
 {
@@ -15,7 +16,8 @@ namespace OCDesign.Samurai
         Vector3 spawnPosition;
         Quaternion spawnRotation;
         float verticalSpeed;
-        readonly RaycastHit[] corpseHits = new RaycastHit[32];
+        float yawVelocity;
+        readonly RaycastHit[] environmentHits = new RaycastHit[32];
 
         public CharacterController Controller => controller;
         public Vector3 Forward => root != null ? root.forward : Vector3.forward;
@@ -39,6 +41,7 @@ namespace OCDesign.Samurai
         public void ResetPose()
         {
             verticalSpeed = 0f;
+            StopTurning();
             if (root == null) return;
             bool wasEnabled = controller != null && controller.enabled;
             if (wasEnabled) controller.enabled = false;
@@ -46,17 +49,33 @@ namespace OCDesign.Samurai
             if (wasEnabled) controller.enabled = true;
         }
 
+        public void StopTurning() => yawVelocity = 0f;
+
         public void FaceDirection(Vector3 direction, float deltaTime)
         {
             direction.y = 0f;
-            if (direction.sqrMagnitude < 0.0001f || profile == null || root == null) return;
-            root.rotation = Quaternion.RotateTowards(root.rotation,
-                Quaternion.LookRotation(direction), Mathf.Max(0f, profile.turnSpeed * deltaTime));
+            if (profile == null || root == null || deltaTime <= 0f) return;
+            if (direction.sqrMagnitude < .0001f || profile.turnSpeed <= 0f) { StopTurning(); return; }
+            Quaternion target = Quaternion.LookRotation(direction);
+            if (profile.turnSmoothTime <= 0f)
+            {
+                root.rotation = Quaternion.RotateTowards(root.rotation, target, profile.turnSpeed * deltaTime);
+                return;
+            }
+            float yaw = root.eulerAngles.y;
+            float targetYaw = target.eulerAngles.y;
+            // Keep the damper's speed limit consistent at low frame rates. Only write the transform once.
+            int steps = Mathf.Clamp(Mathf.CeilToInt(deltaTime * 120f), 1, 12);
+            float step = deltaTime / steps;
+            for (int i = 0; i < steps; i++)
+                yaw = Mathf.SmoothDampAngle(yaw, targetYaw, ref yawVelocity, profile.turnSmoothTime, profile.turnSpeed, step);
+            root.rotation = Quaternion.Euler(0f, yaw, 0f);
         }
 
         /// <summary>动作开始时锁定出招方向；动作途中不会自动追踪目标。</summary>
         public void TurnForAction(Vector3 direction)
         {
+            StopTurning();
             direction.y = 0f;
             if (root != null && direction.sqrMagnitude > 0.001f)
                 root.rotation = Quaternion.LookRotation(direction);
@@ -84,10 +103,10 @@ namespace OCDesign.Samurai
                 Mathf.Min(0f, verticalSpeed) - Mathf.Max(0f, profile.gravity) * dt);
             float fall = -verticalSpeed * dt;
             Vector3 origin = root.position + Vector3.up * .2f;
-            int count = Physics.RaycastNonAlloc(origin, Vector3.down, corpseHits, .22f + fall,
+            int count = Physics.RaycastNonAlloc(origin, Vector3.down, environmentHits, .22f + fall,
                 profile.obstructionMask, QueryTriggerInteraction.Ignore);
-            RaycastHit[] hits = corpseHits;
-            if (count == corpseHits.Length)
+            RaycastHit[] hits = environmentHits;
+            if (count == environmentHits.Length)
             { hits = Physics.RaycastAll(origin, Vector3.down, .22f + fall, profile.obstructionMask, QueryTriggerInteraction.Ignore); count = hits.Length; }
             float ground = float.NegativeInfinity;
             for (int i = 0; i < count; i++)
@@ -119,7 +138,52 @@ namespace OCDesign.Samurai
             if (displacement.sqrMagnitude > 0f) bodyCollision.Move(displacement);
         }
 
-        /// <summary>源根轨迹中的毫米以下步进也参与碰撞；不累计丢步，不修改胶囊持久配置。</summary>
+        public void ApplyRootMotionGravity(SamuraiActionDefinition action, float previous, float current, float dt)
+        {
+            if (action.FlightHeight(previous) > 0f || action.FlightHeight(current) > 0f)
+                verticalSpeed = 0f;
+            else
+                Move(Vector3.zero, dt);
+        }
+
+        public bool HasFlightSpace(SamuraiActionDefinition action, Vector3 direction)
+        {
+            if (action.rootMotionHeight == null || action.rootMotionHeight.length == 0) return true;
+            var peak = new Keyframe();
+            foreach (var key in action.rootMotionHeight.keys)
+                if (key.value > peak.value) peak = key;
+            if (peak.value <= 0f) return true;
+            direction.y = 0f;
+            var rotation = direction.sqrMagnitude > .001f ? Quaternion.LookRotation(direction) : root.rotation;
+            var apex = rotation * action.RootMotionPosition(peak.time / action.RootMotionCurveTimeScale);
+            var landing = rotation * action.RootMotionPosition(action.GetDamageWindow(0).y);
+            var scene = root.gameObject.scene.GetPhysicsScene();
+            var capsule = controller.bounds;
+            float radius = Mathf.Min(capsule.extents.x, capsule.extents.z);
+            Vector3 top = capsule.center + Vector3.up * (capsule.extents.y - radius);
+            Vector3 rise = new Vector3(apex.x, peak.value, apex.z);
+            int count = scene.SphereCast(top, radius, rise.normalized, environmentHits, rise.magnitude + .12f,
+                profile.obstructionMask, QueryTriggerInteraction.Ignore);
+            if (HasEnvironmentHit(count, false)) return false;
+            return HasLandingFloor(root.position) && HasLandingFloor(root.position + new Vector3(landing.x, 0f, landing.z));
+        }
+
+        internal bool HasLandingFloor(Vector3 position)
+        {
+            int count = root.gameObject.scene.GetPhysicsScene().Raycast(position + Vector3.up * .65f, Vector3.down, environmentHits, 1.75f,
+                profile.obstructionMask, QueryTriggerInteraction.Ignore);
+            return HasEnvironmentHit(count, true);
+        }
+
+        bool HasEnvironmentHit(int count, bool floor)
+        {
+            for (int i = 0; i < count; i++)
+                if ((!floor || environmentHits[i].normal.y >= .55f) && !environmentHits[i].collider.GetComponentInParent<SamuraiCombatant>())
+                    return true;
+            return false;
+        }
+
+        /// <summary>原动画的水平与腾空位移通过同一个胶囊，包含毫米以下的步进。</summary>
         public void DisplaceRootMotion(Vector3 displacement)
         {
             if (controller == null || !controller.enabled || !controller.gameObject.activeInHierarchy) return;
@@ -127,7 +191,7 @@ namespace OCDesign.Samurai
             try
             {
                 if (previousMinimum > 0f) controller.minMoveDistance = 0f;
-                DisplacePlanar(displacement);
+                if (displacement.sqrMagnitude > 0f) bodyCollision.Move(displacement);
             }
             finally { if (previousMinimum > 0f && controller != null) controller.minMoveDistance = previousMinimum; }
         }

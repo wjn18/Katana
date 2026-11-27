@@ -94,13 +94,12 @@ namespace OCDesign.Samurai
             return BeginPairedExecution(target,target.profile.backstabPair,anchor,facing,floor,
                 Mathf.Max(target.MaxHealth,target.Health),true);
         }
-        bool BackstabReceiverSpaceClear(float sourceSeconds)
+        bool BackstabReceiverSpaceClear(SamuraiCombatant attacker, SamuraiExecutionPair pair, float sourceSeconds)
         {
-            var target=executionTarget;var pair=activeExecutionPair;
-            if(target==null||pair==null||!pair.isBackstab)return true;
-            Vector3 next=target.transform.position+target.transform.rotation*pair.ReceiverRootAt(pair.ReceiverSecondsAt(sourceSeconds));
-            if(!target.ExecutionSpaceClear(this,backstabReceiverCheckedPoint,next,true)
-                ||!target.ExecutionGround(next,target.executionPoseFloor))return false;
+            if(!pair.isBackstab)return true;
+            Vector3 next=transform.position+transform.rotation*pair.ReceiverRootAt(pair.ReceiverSecondsAt(sourceSeconds));
+            if(!ExecutionSpaceClear(attacker!=null?attacker:this,backstabReceiverCheckedPoint,next,true)
+                ||!ExecutionGround(next,executionPoseFloor))return false;
             backstabReceiverCheckedPoint=next;return true;
         }
     }

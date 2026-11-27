@@ -50,6 +50,14 @@ namespace OCDesign.Samurai
         [Range(1, 3)] public int normalComboStrikeCount = 1;
         [Tooltip("可选常规攻击轮换；完整多段动作按各自伤害窗命中。空数组沿用单刀/连击/重击，G练习模式仍沿用原规则。")]
         public SamuraiActionDefinition[] normalAttackActions = new SamuraiActionDefinition[0];
+        [Tooltip("多段招式每两次命中窗之间累计可转过的最大角度；0 表示续击锁向。转速取角色 Profile。")]
+        [Range(0f, 180f)] public float comboTurnLimit = SamuraiEnemyAttackAim.MaximumTurnPerStrike;
+        [Header("贴身反制（常规战斗）")]
+        [Tooltip("独立于普通轮换。进入触发距离时用当前朝向起手，伤害跟随动作自身的命中窗。")]
+        public SamuraiActionDefinition proximitySweep;
+        [Min(0f)] public float proximitySweepDistance = 2.8f;
+        [Min(0.1f)] public float proximitySweepCooldown = 9f;
+        private float proximitySweepRemaining;
         private SamuraiActionDefinition telegraphedAction;
         private SamuraiActionDefinition telegraphedRangeAction;
         [Tooltip("有逐窗攻击区域的常规招式，按首击对当前目标的实际覆盖距离向内预留此余量。无区域和固定练习保持原距离。")]
@@ -219,6 +227,7 @@ namespace OCDesign.Samurai
                 subscribedActor.AttackReceived += OnAttackReceived;
                 subscribedActor.CombatReset += attackAim.Reset;
                 subscribedActor.CombatReset += ResetNormalDefenseTiming;
+                subscribedActor.CombatReset += ResetProximitySweep;
             }
         }
         private void UnsubscribeFromAttacks()
@@ -228,6 +237,7 @@ namespace OCDesign.Samurai
                 subscribedActor.AttackReceived -= OnAttackReceived;
                 subscribedActor.CombatReset -= attackAim.Reset;
                 subscribedActor.CombatReset -= ResetNormalDefenseTiming;
+                subscribedActor.CombatReset -= ResetProximitySweep;
             }
             subscribedActor = null;
         }
@@ -287,6 +297,7 @@ namespace OCDesign.Samurai
             telegraphedRangeAction = null;
             distanceAction = null; distanceTarget = null; actionDistanceAvailable = false;
             distanceRefreshRemaining = 0f;
+            ResetProximitySweep();
             ResetNormalDefenseTiming();
             ClearPracticeIntent();
             if (decisionTree == null) BuildTree();
@@ -336,6 +347,7 @@ namespace OCDesign.Samurai
             if (decisionTree == null) BuildTree();
             if (deltaTime <= 0f || float.IsNaN(deltaTime) || float.IsInfinity(deltaTime)) return frame;
             dt = Mathf.Min(deltaTime, 0.1f);
+            proximitySweepRemaining = Mathf.Max(0f, proximitySweepRemaining - dt);
             PrepareContext();
             // 巡逻只产生同一份输入；角色仍由 Update 中唯一一次 Tick 驱动。
             // 追踪与鼠标捕获分开判断，失焦不会被误当作脱战。
@@ -378,6 +390,9 @@ namespace OCDesign.Samurai
                 Branch("Toughness broken / execution", () => actor.IsToughnessBroken || actor.IsExecuting, WaitForToughness),
                 Branch("Committed action", () => heavyReleaseNextFrame || practiceHeavyHolding || actor.IsAttacking || actor.IsCharging || actor.IsDodging, KeepCommitment),
                 Branch("Hit reaction", () => !actor.CanAct, RecoverFromHit),
+                Branch("Proximity sweep", () => proximitySweepRemaining <= 0f && lineOfSight
+                    && !actor.IsBeingKnockedBack && !target.IsExecuting && !target.IsBeingExecuted
+                    && InProximitySweepRange(target), StartProximitySweep),
                 Branch("Close defense / counter", () => !IsPracticeMode && lineOfSight && targetDistance <= NearSpacing, RespondAtCloseRange),
                 Branch("Pressure charge", () => !IsPracticeMode && !cautious && lineOfSight && target.IsCharging
                     && observedChargeSeconds >= Mathf.Max(0.1f, chargeReactionSeconds), PressureCharge),
@@ -400,16 +415,45 @@ namespace OCDesign.Samurai
             !actor.IsDead && !target.IsDead && target.isActiveAndEnabled && actor.Team != target.Team && target.gameObject.scene == gameObject.scene &&
             (!waitForPlayerCapture || playerInput == null || playerInput.HasCursorCapture);
         private bool CanSeeTarget(SamuraiCombatant opponent) => actor != null && actor.Profile != null && opponent != null
-            && sensors.CanSee(actor, opponent, detectionDistance, horizontalViewAngle, verticalViewAngle, actor.Profile.obstructionMask);
+            && sensors.CanSee(actor, opponent, detectionDistance, InProximitySweepRange(opponent) ? 360f : horizontalViewAngle,
+                verticalViewAngle, actor.Profile.obstructionMask);
+
+        private bool InProximitySweepRange(SamuraiCombatant opponent)
+        {
+            if (proximitySweep == null || IsPracticeMode || proximitySweepDistance <= 0f) return false;
+            Vector3 offset = opponent.transform.position - actor.transform.position;
+            return Mathf.Abs(offset.y) <= .9f && offset.x * offset.x + offset.z * offset.z <= proximitySweepDistance * proximitySweepDistance;
+        }
+
+        private void ResetProximitySweep() => proximitySweepRemaining = 0f;
+
+        private NodeStatus StartProximitySweep()
+        {
+            if (actor.Stamina < proximitySweep.staminaCost
+                || !actor.Actions.TryStartAttack(proximitySweep, -1, actor.transform.forward)) return NodeStatus.Failure;
+            proximitySweepRemaining = Mathf.Max(.1f, proximitySweepCooldown);
+            CancelTelegraph(attackInterval);
+            guardRemaining = 0f;
+            frame = new SamuraiInputFrame { facingWorld = actor.transform.forward };
+            intent = proximitySweep.DisplayName;
+            return NodeStatus.Running;
+        }
         private bool UpdateTracking()
         {
             // target可能只是场景预置引用，不能把它直接当作已经发现的目标。
             if (trackedTarget != target) trackedTarget = null;
             bool valid = actor != null && actor.isActiveAndEnabled && actor.Profile != null && !actor.IsDead
                 && target != null && target.isActiveAndEnabled && !target.IsDead && actor.Team != target.Team
-                && target.gameObject.scene == gameObject.scene
-                && sensors.IsInsideView(actor, target, detectionDistance, 360f, 180f);
+                && target.gameObject.scene == gameObject.scene;
             if (!valid) { trackedTarget = null; return false; }
+            if (!sensors.IsInsideView(actor, target, detectionDistance, 360f, 180f))
+            {
+                // 已经出手时保留本连招的目标；收招后重新遵守脱战距离。
+                var action = actor.IsAttacking ? actor.Actions.ActiveAction : null;
+                if (trackedTarget == null || comboTurnLimit <= 0f || action == null ||
+                    action.DamageWindowCount < 2 || !UsesDirectedEliteAttack(action)) trackedTarget = null;
+                return trackedTarget != null;
+            }
             // 朝向与遮挡只用于初次发现。交战后的遮挡仍单独限制出刀，不会清除追踪。
             if (trackedTarget == null && TrainingAllowed() && CanSeeTarget(target)) trackedTarget = target;
             return trackedTarget != null;
@@ -574,8 +618,9 @@ namespace OCDesign.Samurai
         private NodeStatus KeepCommitment()
         {
             intent = actor.IsDodging ? "Evading" : practiceSequenceActive ? PatternLabel + " - committed" : "Committed strike";
-            if (actor.IsAttacking && lineOfSight && UsesDirectedEliteAttack(actor.Actions.ActiveAction))
-                attackAim.Tick(actor, target, dt);
+            var strike = actor.IsAttacking ? actor.Actions.ActiveAction : null;
+            if (strike && (lineOfSight || strike.landingAimDistance > 0f) && UsesDirectedEliteAttack(strike))
+                attackAim.Tick(actor, target, dt, lineOfSight, comboTurnLimit);
             if (practiceHeavyHolding)
             {
                 if (!actor.IsCharging || !lineOfSight || targetDistance > StrikeDistance + 0.5f)
@@ -609,7 +654,9 @@ namespace OCDesign.Samurai
         {
             ClearPracticeIntent(); heavyReleaseNextFrame = false; guardRemaining = 0f;
             CancelTelegraph(attackInterval);
-            intent = actor.IsExecutionVulnerable ? (actor.HasExecutionReceiver ? "Toughness broken - execution available" : "Toughness broken") : "Execution committed";
+            if (actor.IsExecuting || actor.IsBeingExecuted) intent = "Execution committed";
+            else if (!actor.IsExecutionVulnerable) intent = "Dropping to a knee";
+            else intent = actor.HasExecutionReceiver ? "Toughness broken - execution available" : "Toughness broken";
             return NodeStatus.Running;
         }
         private NodeStatus RespondAtCloseRange()
@@ -760,7 +807,12 @@ namespace OCDesign.Samurai
                 frame.moveWorld = Vector3.zero; telegraphing = false;
                 if (!IsPracticeMode && telegraphedAction != null)
                 {
-                    if (actor.Actions.TryStartAttack(telegraphedAction, -1, attackDirection)) attackSequence++;
+                    if (!actor.Movement.HasFlightSpace(telegraphedAction, attackDirection))
+                    {
+                        attackSequence++;
+                        intent = "No room to land - changing attack";
+                    }
+                    else if (actor.Actions.TryStartAttack(telegraphedAction, -1, attackDirection)) attackSequence++;
                     telegraphedAction = null;
                     practiceSequenceActive = false;
                     cooldown = Mathf.Max(.2f, attackInterval);

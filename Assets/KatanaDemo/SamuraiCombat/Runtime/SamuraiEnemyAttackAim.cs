@@ -15,16 +15,19 @@ namespace OCDesign.Samurai
         public float LastSolutionPhase { get; private set; }
         public Vector3 LastDesiredDirection { get; private set; }
 
-        /// <summary>长准备期最多提前0.12秒锁向；短连段留出65%的实际间隙用于有限对准。</summary>
+        /// <summary>长准备期最多提前0.12秒锁向；极短续击间隙可一直转到下一命中窗之前。</summary>
         public static float LockPhase(SamuraiActionDefinition action, int windowIndex)
         {
             if (action == null || windowIndex < 0 || windowIndex >= action.DamageWindowCount) return 0f;
             float opening = windowIndex > 0 ? action.GetDamageWindow(windowIndex - 1).y : 0f;
             float start = action.GetDamageWindow(windowIndex).x;
             if (!Finite(opening) || !Finite(start)) return 0f;
-            float preparationSeconds = Mathf.Max(0f, (start - opening) * action.Duration);
+            float phasePerSecond = (windowIndex > 0 ? action.AttackPlaybackSpeed(opening) : 1f) / action.Duration;
+            float preparationSeconds = Mathf.Max(0f, (start - opening) / phasePerSecond);
             float lockedSeconds = Mathf.Min(LockBeforeSeconds, preparationSeconds * .35f);
-            return Mathf.Max(opening, start - lockedSeconds / action.Duration);
+            if (windowIndex > 0)
+                lockedSeconds = Mathf.Min(lockedSeconds, Mathf.Max(0f, preparationSeconds - LockBeforeSeconds));
+            return Mathf.Max(opening, start - lockedSeconds * phasePerSecond);
         }
 
         public void Reset()
@@ -34,18 +37,35 @@ namespace OCDesign.Samurai
             LastDesiredDirection = Vector3.zero;
         }
 
-        public void Tick(SamuraiCombatant actor, SamuraiCombatant target, float dt)
+        public void Tick(SamuraiCombatant actor, SamuraiCombatant target, float dt) =>
+            Tick(actor, target, dt, true, MaximumTurnPerStrike);
+
+        internal void Tick(SamuraiCombatant actor, SamuraiCombatant target, float dt, bool visible, float comboTurnLimit)
         {
             if (actor == null || target == null || !actor.IsAttacking || actor.IsHitStopped || actor.IsDeflected
                 || actor.IsToughnessBroken || actor.IsDead || !Finite(dt) || dt <= 0f || Time.timeScale <= 0f) return;
             var current = actor.Actions.ActiveAction;
             float phase = actor.StateNormalizedTime, clock = actor.Actions.Clock;
-            if (serial != actor.Actions.AttackSerial || action != current || phase < lastPhase - .00001f || clock < lastClock)
+            bool newStrike = serial != actor.Actions.AttackSerial || action != current || phase < lastPhase - .00001f || clock < lastClock;
+            if (newStrike)
             {
                 Reset(); serial = actor.Actions.AttackSerial; action = current;
             }
+            float previousPhase = lastPhase, elapsed = clock - lastClock;
             lastPhase = phase; lastClock = clock;
             if (current == null || !current.useRootMotion) return;
+            if (current.landingAimDistance > 0f && current.landingAimPhase > 0f && current.landingAimPhase < current.WindupEnd)
+            {
+                if (phase >= current.landingAimPhase)
+                {
+                    // 仅在越过滞空锁点的这一帧取样。下降途中重新看见玩家时仍沿原轨迹落地。
+                    if (visible && !newStrike && previousPhase < current.landingAimPhase && elapsed <= .1001f)
+                        actor.LockAirborneLanding(target, current, phase);
+                    return;
+                }
+                if (current.FlightHeight(phase) > 0f) return;
+            }
+            if (!visible) return;
             for (int index = 0; index < current.DamageWindowCount; index++)
             {
                 Vector2 window = current.GetDamageWindow(index);
@@ -55,12 +75,19 @@ namespace OCDesign.Samurai
                 float lockPhase = LockPhase(current, index);
                 if (phase >= window.x || phase < opening || phase >= lockPhase) return;
                 if (WindowIndex != index) { WindowIndex = index; TurnedDegrees = 0f; }
-                if (TurnedDegrees >= MaximumTurnPerStrike - .0001f) return;
-                if (!TryGetDirection(actor, target, current, index, phase, out Vector3 direction, out float solutionPhase)) return;
+                float limit = index == 0 ? MaximumTurnPerStrike : Mathf.Clamp(comboTurnLimit, 0f, 180f);
+                if (TurnedDegrees >= limit - .0001f) return;
+                if (!TryGetDirection(actor, target, current, index, phase, out Vector3 direction, out float solutionPhase))
+                {
+                    if (index == 0 || target.IsDead || !target.isActiveAndEnabled || target.Team == actor.Team) return;
+                    direction = Vector3.ProjectOnPlane(target.transform.position - actor.transform.position, Vector3.up).normalized;
+                    solutionPhase = -1f; // 只有目标方位，下一击没有可达接触点。
+                }
                 LastDesiredDirection = direction; LastSolutionPhase = solutionPhase;
                 // 低帧率跨越锁向点时只消费准备期剩余时间，不把整帧转向挪进挥击。
-                float seconds = Mathf.Min(dt, Mathf.Max(0f, (lockPhase - phase) * current.Duration));
-                float budget = Mathf.Min(MaximumTurnPerStrike - TurnedDegrees, Mathf.Max(0f, actor.Profile.turnSpeed) * seconds);
+                float phasePerSecond = (index > 0 ? current.AttackPlaybackSpeed(phase) : 1f) / current.Duration;
+                float seconds = Mathf.Min(dt, (lockPhase - phase) / phasePerSecond);
+                float budget = Mathf.Min(limit - TurnedDegrees, Mathf.Max(0f, actor.Profile.turnSpeed) * seconds);
                 TurnedDegrees += actor.ReorientCommittedAttack(direction, budget);
                 return;
             }
@@ -142,5 +169,20 @@ namespace OCDesign.Samurai
 
         static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
         static bool Finite(Vector3 value) => Finite(value.x) && Finite(value.y) && Finite(value.z);
+    }
+
+    // 在滞空末记录一次；目标之后移动或消失，角色仍按动作进度完成这段转向与位移。
+    internal struct SamuraiLandingAim
+    {
+        public float startPhase, endPhase, turnDegrees;
+        public Vector3 localPivot, worldShift;
+        public bool Locked => endPhase > startPhase;
+
+        public Vector3 Position(Vector3 local, Quaternion facing, float phase, out Quaternion rotation)
+        {
+            float weight = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(startPhase, endPhase, phase));
+            rotation = Quaternion.AngleAxis(weight * turnDegrees, Vector3.up) * facing;
+            return rotation * (local - localPivot) + weight * worldShift;
+        }
     }
 }

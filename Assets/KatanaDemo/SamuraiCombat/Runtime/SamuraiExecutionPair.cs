@@ -49,6 +49,8 @@ namespace OCDesign.Samurai
         [Range(.1f,2f)] public float playbackRate=1f;
         [Range(.1f,2f)] public float strikePlaybackRate=1f;
         [Min(0f)] public float strikeLeadSeconds=.10f, strikeTailSeconds=.08f;
+        [Tooltip("Speed of the attacker's return to stance in the last 45% of the clip, after the strike window.")]
+        [Range(1f,2f)] public float attackerRecoverySpeed=1.7f;
         [Range(0f,.2f)] public float impactHoldSeconds;
         [Range(0f,15f)] public float cameraPushFov;
         [Range(0f,6f)] public float cameraRecoilFov;
@@ -73,6 +75,23 @@ namespace OCDesign.Samurai
                 +Mathf.Max(0,source-Tail)/slow+(source>Contact?Hold:0);
         }
         public float PlaybackDuration=>PlaybackSecondsAt(Duration)+(Contact>=Duration?Hold:0);
+        float AttackerEnd => attackerStartSeconds + attackerClip.length;
+        float AttackerRecoveryStart => Mathf.Clamp(Mathf.Max(Tail, attackerStartSeconds + attackerClip.length * .55f), 0f, AttackerEnd);
+        float RecoverySpeed => Mathf.Max(1f, Rate(attackerRecoverySpeed));
+        public float AttackerSecondsAt(float sourceSeconds)
+        {
+            float start = AttackerRecoveryStart;
+            return Mathf.Min(AttackerEnd, sourceSeconds + Mathf.Max(0f, sourceSeconds - start) * (RecoverySpeed - 1f));
+        }
+        public float AttackerPlaybackDuration
+        {
+            get
+            {
+                float start = AttackerRecoveryStart;
+                float end = start + (AttackerEnd - start) / RecoverySpeed;
+                return Mathf.Max(PlaybackSecondsAt(end), PlaybackSecondsAt(Contact) + Hold);
+            }
+        }
         public float PreparationSeconds=>!receiverHoldDownUntilStrike&&receiverPoseHealthy!=null&&receiverPoseLowHealth!=null?Nonnegative(receiverPreparationSeconds):0f;
         public float TotalDuration=>Mathf.Max(0,alignSeconds)+PreparationSeconds+PlaybackDuration;
         public float SourceSecondsAt(float playbackTime)

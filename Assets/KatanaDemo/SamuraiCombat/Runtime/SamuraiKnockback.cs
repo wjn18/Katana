@@ -28,14 +28,18 @@ namespace OCDesign.Samurai
             Clear();
             if (root == null || movement == null || !Finite(meters) || meters <= 0f || !Finite(seconds)
                 || !Finite(sourcePosition.x) || !Finite(sourcePosition.y) || !Finite(sourcePosition.z)) return;
-            direction = root.position - sourcePosition;
-            direction.y = 0f;
-            if (direction.sqrMagnitude < .0001f) direction = -root.forward;
-            direction.y = 0f;
-            direction.Normalize();
+            direction = DirectionAway(root, sourcePosition);
             distance = meters;
             duration = Mathf.Max(.01f, seconds);
             this.rapidDecay = rapidDecay;
+        }
+
+        internal static Vector3 DirectionAway(Transform target, Vector3 sourcePosition)
+        {
+            Vector3 away = target.position - sourcePosition;
+            away.y = 0f;
+            if (away.sqrMagnitude < .0001f) away = Vector3.ProjectOnPlane(-target.forward, Vector3.up);
+            return away.normalized;
         }
 
         public void Tick(float dt)

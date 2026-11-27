@@ -49,6 +49,8 @@ MonoBehaviour:
   - {fileID: 0}
   hitMediumStaminaDamage: 35
   hitHeavyStaminaDamage: 55
+  resistedHitFlinchDegrees: 24
+  resistedHitFlinchSeconds: 0.21
   death: {fileID: 7400000, guid: ff84dec45bdca95478080c2ed845ce85, type: 2}
   disableCollisionOnDeath: 1
   charge: {fileID: 7400000, guid: 452605c68fd6307418b969637929d021, type: 2}
@@ -120,6 +122,7 @@ MonoBehaviour:
   toughnessBreakSeconds: 3
   toughnessBrokenPose: 0.55
   toughnessBreakUsesDeflected: 0
+  toughnessKneelEntry: {fileID: 7400000, guid: b10326973bbd1ac4eb93578d17ffcd34, type: 2}
   toughnessBrokenHealthyLoop: {fileID: 7400000, guid: fcb39a8ea1dc83746a9ee510b56240c0, type: 2}
   toughnessBrokenLowHealthLoop: {fileID: 7400000, guid: 3b0139996399afb42926ba130396055a, type: 2}
   toughnessGetupHealthy: {fileID: 7400000, guid: 4b49775d193ad09408da4a5ed31d3859, type: 2}

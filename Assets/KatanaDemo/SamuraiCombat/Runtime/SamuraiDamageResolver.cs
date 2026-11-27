@@ -78,7 +78,8 @@ namespace OCDesign.Samurai
                 }
                 vitals.Damage(damage * profile.guardBreakDamageMultiplier);
                 if (vitals.Health <= 0f) return Kill();
-                reactions.ReactToGuardBreak();
+                if (reactions is ISamuraiGuardBreakReaction guardBreak) guardBreak.ReactToGuardBreak(hit);
+                else reactions.ReactToGuardBreak();
                 return SamuraiHitResult.GuardBroken;
             }
             vitals.Damage(damage);
@@ -90,7 +91,7 @@ namespace OCDesign.Samurai
                 { toughnessReaction.ReactToToughnessBreak(); return SamuraiHitResult.Hit; }
                 if (toughness.LastHitResisted) return SamuraiHitResult.Hit;
             }
-            if (actionDefense != null && actionDefense.HasSuperArmor && !hit.Unblockable)
+            if (actionDefense != null && actionDefense.HasSuperArmor && !hit.Unblockable && !profile.IsKnockdownHit(hit))
                 return SamuraiHitResult.Hit;
             var contextualHit = reactions as ISamuraiHitReactions;
             if (contextualHit != null) contextualHit.ReactToHit(hit);

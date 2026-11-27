@@ -14,6 +14,15 @@ namespace OCDesign.Samurai
         int executionVersion;
         Vector3 executionStart,executionAnchor;
         Quaternion executionFacing,executionStartRotation;
+        // After the player recovers, the receiver finishes its existing BeingExecuted state on its own clock.
+        struct ReceiverRecovery
+        {
+            public SamuraiExecutionPair pair;
+            public SamuraiCombatant attacker;
+            public bool healthy;
+            public float sourceTime, animatorSpeed;
+        }
+        ReceiverRecovery receiverRecovery;
         public SamuraiExecutionPair ActiveExecutionPair=>activeExecutionPair;
         public bool HasExecutionReceiver=>profile!=null&&ConfiguredExecutionDamage>0
             &&(Health<=ConfiguredExecutionDamage?profile.executionLethalPair:profile.executionSurvivingPair)!=null;
@@ -108,9 +117,9 @@ namespace OCDesign.Samurai
             savedBreakRemaining=target.ToughnessBreakRemaining;executionElapsed=0;executionDamageApplied=false;
             executionStart=transform.position;executionStartRotation=transform.rotation;executionAnchor=anchor;executionFacing=facing;
             executionActorSpeed=animator.speed;executionReceiverSpeed=target.animator.speed;
-            backstabLastSourceTime=0;backstabReceiverCheckedPoint=target.transform.position;
+            backstabLastSourceTime=0;target.backstabReceiverCheckedPoint=target.transform.position;
             string receiverState=ReceiverState();
-            actions.BeginPairedExecution(pair.attackerState,pair.TotalDuration,false);
+            actions.BeginPairedExecution(pair.attackerState,pair.alignSeconds+pair.PreparationSeconds+pair.AttackerPlaybackDuration,false);
             // 状态通知可同步复位或停用任一角色。取消后不再启动另一半。
             if(executionTarget!=target||executionVersion!=version)return false;
             target.SetExecutionPose(executionHealthyBranch?pair.receiverPoseHealthy:pair.receiverPoseLowHealth,receiverState,targetFloor);
@@ -125,27 +134,32 @@ namespace OCDesign.Samurai
         {
             var pair=activeExecutionPair;if(pair==null||executionTarget==null)return;
             animator.speed=executionTarget.animator.speed=0;
-            animator.Play(pair.attackerState,0,Mathf.Clamp((time-pair.attackerStartSeconds)/pair.attackerClip.length,0,.99999f));animator.Update(0);
+            animator.Play(pair.attackerState,0,Mathf.Clamp((pair.AttackerSecondsAt(time)-pair.attackerStartSeconds)/pair.attackerClip.length,0,.99999f));animator.Update(0);
             if(IsExecutionHoldingDown){executionTarget.ApplyExecutionDownPose(executionElapsed);return;}
             if(IsExecutionAligning){executionTarget.ApplyExecutionAlignmentPose();return;}
             float receiverTime=pair.ReceiverSecondsAt(time);
-            var clip=ReceiverClip();executionTarget.animator.Play(ReceiverState(),0,Mathf.Clamp(receiverTime/clip.length,0,.99999f));executionTarget.animator.Update(0);
+            executionTarget.SampleReceiverAnimation(ReceiverState(),ReceiverClip(),receiverTime);
             if(IsExecutionPreparing)executionTarget.ApplyExecutionPreparation(receiverTime,ExecutionPreparationProgress);
             else {executionTarget.executionAlignmentPose=null;executionTarget.ApplyExecutionPose(receiverTime);}
         }
-        void AdvanceExecution(float dt)
+        void SampleReceiverAnimation(string state,AnimationClip clip,float seconds)
         {
-            if(!IsExecuting)return;
+            animator.Play(state,0,Mathf.Clamp(seconds/clip.length,0,.99999f));
+            animator.Update(0);
+        }
+        // Only a normal release may consume this frame's input. An interruption drops it.
+        bool AdvanceExecution(float dt)
+        {
             if(profile==null||activeExecutionPair==null
                 ||(activeExecutionPair.isBackstab?!profile.backstabEnabled:!profile.executionEnabled)||executionTarget==null
                 ||!executionTarget.isActiveAndEnabled||executionTarget.executionOwner!=this
-                ||executionTarget.gameObject.scene!=gameObject.scene){AbortExecution();return;}
-            if(Time.timeScale<=0||dt<=0||float.IsNaN(dt)||float.IsInfinity(dt))return;
+                ||executionTarget.gameObject.scene!=gameObject.scene){AbortExecution();return false;}
+            if(Time.timeScale<=0||dt<=0||float.IsNaN(dt)||float.IsInfinity(dt))return false;
             executionElapsed+=Mathf.Min(dt,.1f);var pair=activeExecutionPair;
             float time=ExecutionElapsed;float align=Mathf.SmoothStep(0,1,Mathf.Clamp01(executionElapsed/Mathf.Max(.0001f,pair.alignSeconds)));
-            Vector3 desired=Vector3.Lerp(executionStart,executionAnchor,align)+executionFacing*pair.RootAt(time);
+            Vector3 desired=Vector3.Lerp(executionStart,executionAnchor,align)+executionFacing*pair.RootAt(pair.AttackerSecondsAt(time));
             if(!ExecutionSpaceClear(executionTarget,transform.position,desired)||!ExecutionGround(desired,executionAnchor.y)
-                ||!BackstabReceiverSpaceClear(time)) {AbortExecution();return;}
+                ||!executionTarget.BackstabReceiverSpaceClear(this,pair,time)) {AbortExecution();return false;}
             transform.SetPositionAndRotation(desired,Quaternion.Slerp(executionStartRotation,executionFacing,align));
             if(pair.isBackstab)backstabLastSourceTime=time;
             SampleExecution(time);
@@ -155,14 +169,20 @@ namespace OCDesign.Samurai
                 SampleExecution(pair.strikeSeconds);
                 Vector3 contact=ExecutionContact();
                 var victim=executionTarget;int version=executionVersion;
+                float healthBefore = victim.Health;
                 victim.ReceiveExecutionDamage(this,executionDamage,contact);
                 // Damage/death subscribers can synchronously reset or disable either side.
-                if(executionTarget!=victim||activeExecutionPair!=pair||executionVersion!=version)return;
+                if(executionTarget!=victim||activeExecutionPair!=pair||executionVersion!=version)return false;
                 SamuraiExecutionBlood.Spawn(this,victim,contact,transform.forward,pair);
-                foreach(var camera in FindObjectsByType<SamuraiCombatCameraFeedback>())if(camera.TargetPlayer==this)camera.PlayExecutionImpact(pair.shakeDegrees,pair.shakeSeconds);
+                Vector3? damagePoint = victim.Health < healthBefore ? contact : (Vector3?)null;
+                foreach (var camera in FindObjectsByType<SamuraiCombatCameraFeedback>())
+                    if (camera.TargetPlayer == this)
+                        camera.PlayExecutionImpact(pair.shakeDegrees, pair.shakeSeconds, damagePoint);
                 SampleExecution(time);
             }
-            if(ExecutionPlaybackElapsed>=pair.PlaybackDuration)CompleteExecution();
+            if(!executionDamageApplied || ExecutionPlaybackElapsed<pair.AttackerPlaybackDuration)return false;
+            CompleteExecution();
+            return true;
         }
         Vector3 ExecutionContact()
         {
@@ -186,26 +206,73 @@ namespace OCDesign.Samurai
             if(executionOwner!=source||source.executionVersion!=version||!IsBeingExecuted)return;
             AttackReceived?.Invoke(hit,result);
             if(executionOwner!=source||source.executionVersion!=version||!IsBeingExecuted)return;
-            if(before>vitals.Health)DamageReceived?.Invoke(new SamuraiDamageFeedback(hit,result,before-vitals.Health));
+            if(before>vitals.Health)ReportHealthDamage(hit,result,before-vitals.Health);
             if(executionOwner!=source||source.executionVersion!=version||!IsBeingExecuted)return;
             if(result==SamuraiHitResult.Killed)Died?.Invoke();
         }
         void CompleteExecution()
         {
             int version=++executionVersion;
-            var target=executionTarget;var pair=activeExecutionPair;executionTarget=null;activeExecutionPair=null;
+            var target=executionTarget;var pair=activeExecutionPair;
+            float sourceTime=ExecutionElapsed;
+            bool receiverFinished=ExecutionPlaybackElapsed>=pair.PlaybackDuration;
+            executionTarget=null;activeExecutionPair=null;
             animator.speed=executionActorSpeed;
             if(target!=null&&target.executionOwner==this)
-            {target.executionOwner=null;target.animator.speed=executionReceiverSpeed;target.actions.CompletePairedExecution(pair,target.Health<=0,executionHealthyBranch);target.CompleteExecutionPose(pair,target.Health<=0,executionHealthyBranch);}
+            {
+                target.executionOwner=null;
+                target.receiverRecovery=new ReceiverRecovery { pair=pair, attacker=this, healthy=executionHealthyBranch,
+                    sourceTime=sourceTime, animatorSpeed=executionReceiverSpeed };
+                if(receiverFinished)target.FinishReceiverRecovery();
+            }
             if(executionVersion==version)actions.FinishExecution();
+        }
+        void AdvanceReceiverRecovery()
+        {
+            var pair=receiverRecovery.pair;
+            if(pair==null || Time.timeScale<=0f)return;
+            // The receiver's state began with the pair. Using its elapsed time avoids counting the
+            // handoff frame twice when the player's Update runs before the enemy's Update.
+            float playback=actions.StateNormalizedTime*pair.TotalDuration-pair.alignSeconds-pair.PreparationSeconds;
+            float sourceTime=pair.SourceSecondsAt(playback);
+            if(sourceTime>receiverRecovery.sourceTime)
+            {
+                if(!BackstabReceiverSpaceClear(receiverRecovery.attacker,pair,sourceTime))
+                {
+                    float lastTime=pair.ReceiverSecondsAt(receiverRecovery.sourceTime);
+                    FinishReceiverRecovery();
+                    if(IsDead)FreezeExecutionCorpsePose(lastTime);
+                    return;
+                }
+                receiverRecovery.sourceTime=sourceTime;
+                float time=pair.ReceiverSecondsAt(sourceTime);
+                bool healthy=receiverRecovery.healthy;
+                SampleReceiverAnimation(healthy?pair.receiverState:pair.receiverLowHealthState,
+                    healthy?pair.receiverClip:pair.receiverLowHealthClip,time);
+                ApplyExecutionPose(time);
+            }
+            if(actions.StateNormalizedTime>=1f)FinishReceiverRecovery();
+        }
+        void FinishReceiverRecovery()
+        {
+            var recovery=receiverRecovery;
+            receiverRecovery=default;
+            animator.speed=recovery.animatorSpeed;
+            if(!IsBeingExecuted)return;
+            int version=executionVersion;
+            bool killed=Health<=0;
+            actions.CompletePairedExecution(recovery.pair,killed,recovery.healthy);
+            if(executionVersion==version)CompleteExecutionPose(recovery.pair,killed,recovery.healthy);
         }
         void HandleExecutionStateChanged()
         {
+            if(receiverRecovery.pair!=null&&!IsBeingExecuted)FinishReceiverRecovery();
             if(executionTarget!=null&&!IsExecuting)AbortExecution();
             if(executionOwner!=null&&!IsBeingExecuted){var owner=executionOwner;executionOwner=null;owner.AbortExecution();}
         }
         void AbortExecution(bool resetting=false)
         {
+            if(receiverRecovery.pair!=null)FinishReceiverRecovery();
             if(executionOwner!=null&&executionOwner.executionTarget==this)
             {var source=executionOwner;source.AbortExecution(resetting);executionOwner=null;return;}
             int version=++executionVersion;

@@ -65,7 +65,20 @@ namespace OCDesign.Samurai
                 if (!Finite(toward) || toward.x * toward.x + toward.z * toward.z <= .0000000001f)
                     return SamuraiHitDirection.Front;
             }
-            if (Mathf.Abs(toward.x) > Mathf.Abs(toward.z))
+            return CardinalDirection(toward);
+        }
+
+        // Knockback travels away from the source, including for a vertical hammer or a radial ground hit.
+        public static SamuraiHitDirection KnockdownDirection(Vector3 source, Transform defender)
+        {
+            if (defender == null || !Finite(source)) return SamuraiHitDirection.Front;
+            Vector3 away = SamuraiKnockback.DirectionAway(defender, source);
+            return CardinalDirection(defender.InverseTransformDirection(-away), .00001f);
+        }
+
+        static SamuraiHitDirection CardinalDirection(Vector3 toward, float diagonalTolerance = 0f)
+        {
+            if (Mathf.Abs(toward.x) > Mathf.Abs(toward.z) + diagonalTolerance)
                 return toward.x > 0f ? SamuraiHitDirection.Right : SamuraiHitDirection.Left;
             return toward.z >= 0f ? SamuraiHitDirection.Front : SamuraiHitDirection.Back;
         }

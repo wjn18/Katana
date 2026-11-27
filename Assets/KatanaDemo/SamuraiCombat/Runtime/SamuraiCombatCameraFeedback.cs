@@ -19,6 +19,11 @@ namespace OCDesign.Samurai
         [SerializeField, Range(.05f, .5f)] float chargedShakeSeconds = .27f;
         [SerializeField, Range(0f, 3f)] float heavyShakeDegrees = .8f;
         [SerializeField, Range(0f, 3f)] float chargedShakeDegrees = 1.35f;
+        [Header("命中径向模糊")]
+        [Tooltip("从命中峰值衰减至清晰的秒数。每招强度在招式配置中调整。")]
+        [SerializeField, Range(.06f, .25f)] float hitBlurSeconds = .15f;
+        [Tooltip("处决造成生命伤害时的径向模糊峰值，包含背刺。")]
+        [SerializeField, Range(0f, 1f)] float executionHitBlur = .92f;
         [Header("玩家受伤震屏（按实际生命伤害）")]
         [SerializeField, Min(0f)] float mediumDamageThreshold = 15f;
         [SerializeField, Min(0f)] float highDamageThreshold = 35f;
@@ -57,6 +62,7 @@ namespace OCDesign.Samurai
         bool previousPostProcessing;
         LayerMask previousVolumeMask;
         float baseFov, lastWrittenFov, appliedFovOffset;
+        float flightFovOffset;
         float rushFovOffset, executionFovOffset, executionFovReturnStart, executionFovReturnElapsed;
         bool executionFovReturning;
         float shakeElapsed, shakeDuration, shakeAmplitude;
@@ -69,6 +75,10 @@ namespace OCDesign.Samurai
         float rushFallElapsed, rushFallStart, heatElapsed, heatStrength;
         bool rushFalling, heatPlaying;
         int lastHeatAttackSerial = int.MinValue;
+        int lastBlurAttackSerial = int.MinValue;
+        Vector3 blurWorldPoint;
+        float blurPeak, blurElapsed;
+        bool blurJustStarted;
         Vector3 lastPlayerPosition, appliedShakeEuler;
         Quaternion appliedBaseRotation = Quaternion.identity;
         bool hasPlayerPosition, appliedShake;
@@ -107,6 +117,18 @@ namespace OCDesign.Samurai
         public float HeatDistortionTime => heatPlaying ? heatElapsed : 0f;
         public Vector2 HeatDistortionCenter => new Vector2(.5f, .5f);
 
+        internal bool TryGetHitBlur(out Vector3 viewportBlur)
+        {
+            viewportBlur = default;
+            if (blurPeak <= 0f || Time.timeScale <= 0f || view == null) return false;
+            Vector3 center = view.WorldToViewportPoint(blurWorldPoint);
+            if (center.z <= view.nearClipPlane || center.x < 0f || center.x > 1f
+                || center.y < 0f || center.y > 1f) return false;
+            float remaining = 1f - Mathf.Clamp01(blurElapsed / Mathf.Max(.01f, hitBlurSeconds));
+            viewportBlur = new Vector3(center.x, center.y, blurPeak * remaining * remaining);
+            return viewportBlur.z > FeedbackEpsilon;
+        }
+
         public void Configure(SamuraiOrbitCamera targetOrbit, SamuraiCombatant targetPlayer)
         {
             // 重复接线不重建资源、不重置Inspector中的美术参数。
@@ -120,6 +142,7 @@ namespace OCDesign.Samurai
             orbit = targetOrbit;
             player = targetPlayer;
             lastHeatAttackSerial = int.MinValue;
+            lastBlurAttackSerial = int.MinValue;
             view = orbit != null ? orbit.GetComponent<Camera>() : GetComponent<Camera>();
             CaptureBaseFov();
             CapturePlayerPosition();
@@ -154,6 +177,7 @@ namespace OCDesign.Samurai
                     subscribedPlayer.StateChanged += OnStateChanged;
                     subscribedPlayer.DamageReceived += OnDamageReceived;
                     subscribedPlayer.GuardContacted += OnGuardContacted;
+                    subscribedPlayer.DamageDealt += OnDamageDealt;
                     subscribedPlayer.CombatReset += ClearFeedback;
                 }
             }
@@ -171,6 +195,7 @@ namespace OCDesign.Samurai
                 subscribedPlayer.StateChanged -= OnStateChanged;
                 subscribedPlayer.DamageReceived -= OnDamageReceived;
                 subscribedPlayer.GuardContacted -= OnGuardContacted;
+                subscribedPlayer.DamageDealt -= OnDamageDealt;
                 subscribedPlayer.CombatReset -= ClearFeedback;
             }
             subscribedOrbit = null;
@@ -190,6 +215,27 @@ namespace OCDesign.Samurai
             if (!IsReceivedDamageShaking && !IsGuardShaking) RestoreRotation();
             realPlanarSpeed = 0f;
             CapturePlayerPosition();
+        }
+
+        void OnDamageDealt(ISamuraiDamageReceiver receiver, SamuraiHitResult result, Vector3 point)
+        {
+            if (result != SamuraiHitResult.Hit && result != SamuraiHitResult.Killed
+                && result != SamuraiHitResult.GuardBroken) return;
+            if (!CanPlayShake() || Time.timeScale <= 0f || !player.IsAttacking
+                || !Finite(point.x) || !Finite(point.y) || !Finite(point.z)) return;
+            var actions = player.Actions;
+            var action = actions.ActiveAction;
+            if (action == null || !(action.hitRadialBlur > 0f) || actions.AttackSerial == lastBlurAttackSerial) return;
+            lastBlurAttackSerial = actions.AttackSerial;
+            StartHitBlur(point, action.hitRadialBlur);
+        }
+
+        void StartHitBlur(Vector3 point, float strength)
+        {
+            blurWorldPoint = point;
+            blurPeak = Mathf.Clamp01(strength);
+            blurElapsed = 0f;
+            blurJustStarted = true;
         }
 
         void OnDamageReceived(SamuraiDamageFeedback feedback)
@@ -264,10 +310,33 @@ namespace OCDesign.Samurai
             shakeDuration = Finite(nextDuration) ? Mathf.Clamp(nextDuration, .05f, .5f) : .17f;
             shakeElapsed = 0f;
         }
-        public void PlayExecutionImpact(float degrees,float seconds)
+        public void PlayGroundImpact(Vector3 contact, float radius)
+            => PlayGroundImpact(contact, radius, 1f);
+
+        public void PlayGroundImpact(Vector3 contact, float radius, float power)
         {
-            if(!CanPlayShake())return;
-            executionShake=true;shakeElapsed=0;shakeDuration=Mathf.Clamp(seconds,.05f,.4f);shakeAmplitude=Mathf.Clamp(degrees,0,8f);ExecutionShakeCount++;
+            if (!CanPlayShake() || radius <= 0f) return;
+            power = Mathf.Clamp01(power);
+            float strength = power * (1f - Mathf.SmoothStep(0f, 1f, Vector3.Distance(player.transform.position, contact) / radius));
+            if (strength <= .001f) return;
+            if (power < 1f && IsImpactShaking && shakeAmplitude >= 3f * strength) return;
+            executionShake = false;
+            shakeAmplitude = Mathf.Max(IsImpactShaking ? shakeAmplitude : 0f, 3f * strength);
+            shakeDuration = Mathf.Lerp(.1f, .32f, power);
+            shakeElapsed = 0f;
+        }
+
+        public void PlayExecutionImpact(float degrees, float seconds, Vector3? damagePoint = null)
+        {
+            if (!CanPlayShake()) return;
+            executionShake = true;
+            shakeElapsed = 0f;
+            shakeDuration = Mathf.Clamp(seconds, .05f, .4f);
+            shakeAmplitude = Mathf.Clamp(degrees, 0f, 8f);
+            ExecutionShakeCount++;
+            if (damagePoint is Vector3 point && executionHitBlur > 0f && Time.timeScale > 0f
+                && Finite(point.x) && Finite(point.y) && Finite(point.z))
+                StartHitBlur(point, executionHitBlur);
         }
 
         /// <summary>正常LateUpdate路径；独立诊断时也可在Orbit求值后传入缩放/真实时间。</summary>
@@ -285,6 +354,13 @@ namespace OCDesign.Samurai
                 Subscribe();
             }
             ObserveExternalFov();
+            float flightOffset = Mathf.Max(orbit.FlightFieldOfViewOffset(baseFov),
+                flightFovOffset - 65f * scaledDeltaSeconds);
+            if (flightFovOffset != flightOffset)
+            {
+                flightFovOffset = flightOffset;
+                ApplyFov();
+            }
             Vector3 position = player.transform.position;
             Vector3 displacement = hasPlayerPosition ? position - lastPlayerPosition : Vector3.zero;
             displacement.y = 0f;
@@ -306,6 +382,12 @@ namespace OCDesign.Samurai
             bool inRush = charged && progress >= action.stepStart && progress < action.stepEnd;
             float minSpeed = Finite(minimumRushSpeed) ? Mathf.Max(0f, minimumRushSpeed) : .5f;
             bool paused = scaledDeltaSeconds <= 0f || Time.timeScale <= 0f;
+            if (blurPeak > 0f)
+            {
+                if (!blurJustStarted) blurElapsed += realDeltaSeconds;
+                if (paused || blurElapsed >= hitBlurSeconds) blurPeak = 0f;
+                blurJustStarted = false;
+            }
             SampleExecutionFov(scaledDeltaSeconds, paused);
             bool interrupted = paused || player.IsHitStopped || !charged;
             bool startedHeat = false;
@@ -372,6 +454,9 @@ namespace OCDesign.Samurai
 
         public void ClearFeedback()
         {
+            flightFovOffset = 0f;
+            blurPeak = blurElapsed = 0f;
+            blurJustStarted = false;
             ResetExecutionFov();
             ResetRush();
             ResetHeat();
@@ -395,7 +480,7 @@ namespace OCDesign.Samurai
         {
             if (view == null) return;
             baseFov = lastWrittenFov = view.fieldOfView;
-            appliedFovOffset = rushFovOffset = 0f;
+            appliedFovOffset = rushFovOffset = flightFovOffset = 0f;
             ResetExecutionFov();
         }
 
@@ -446,7 +531,7 @@ namespace OCDesign.Samurai
             {
                 float elapsed = player.ExecutionPlaybackElapsed;
                 float impact = pair.PlaybackSecondsAt(pair.strikeSeconds);
-                float duration = pair.PlaybackDuration;
+                float duration = pair.AttackerPlaybackDuration;
                 if (Finite(elapsed) && Finite(impact) && Finite(duration) && duration > 0f)
                 {
                     executionFovReturning = false;
@@ -488,13 +573,17 @@ namespace OCDesign.Samurai
         void ApplyFov()
         {
             if (view == null) return;
-            // 同一基础FOV上合并两种表现，ResetRush不能抹掉处决镜头，也不能把旧偏移累计进基础值。
+            // 各表现共用相机原视野，避免旧偏移累计进基础值。
             ObserveExternalFov();
-            float offset = view.orthographic ? 0f : rushFovOffset + executionFovOffset;
+            float offset = view.orthographic ? 0f : rushFovOffset + executionFovOffset + flightFovOffset;
             float target = Mathf.Abs(offset) > FeedbackEpsilon ? Mathf.Clamp(baseFov + offset, 10f, 100f) : baseFov;
             appliedFovOffset = target - baseFov;
             lastWrittenFov = target;
-            view.fieldOfView = target;
+            if (view.fieldOfView != target)
+            {
+                view.fieldOfView = target;
+                if (orbit != null) orbit.RefreshFlightPitch();
+            }
         }
 
         void ResetHeat()

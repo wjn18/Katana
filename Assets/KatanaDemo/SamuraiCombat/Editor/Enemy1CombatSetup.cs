@@ -264,7 +264,13 @@ namespace OCDesign.Samurai.EditorTools
         static SamuraiCombatProfile BuildProfile(Dictionary<string, AnimationClip> clips)
         {
             var p = AssetDatabase.LoadAssetAtPath<SamuraiCombatProfile>(ProfilePath);
-            if (p == null) { p = ScriptableObject.CreateInstance<SamuraiCombatProfile>(); AssetDatabase.CreateAsset(p, ProfilePath); }
+            if (p == null)
+            {
+                p = ScriptableObject.CreateInstance<SamuraiCombatProfile>();
+                p.resistedHitFlinchDegrees = 24f;
+                p.resistedHitFlinchSeconds = .21f;
+                AssetDatabase.CreateAsset(p, ProfilePath);
+            }
             p.idle = clips["Idle"]; p.walk = clips["Walk"]; p.run = clips["Run"]; p.guard = p.guardB = clips["Guard"];
             p.guardHit = clips["GuardHit"]; p.guardHitReactions = new[] { clips["GuardHit"], clips["GuardHit2"], clips["GuardHit3"] }; p.guardBHitReactions = (AnimationClip[])p.guardHitReactions.Clone();
             p.guardBreak = clips["GuardBreak"]; p.hit = clips["Hit"]; p.death = clips["Death"]; p.charge = clips["Charge"]; p.parry = clips["GuardHit"]; p.deflected = clips["Deflected"];
@@ -306,7 +312,7 @@ namespace OCDesign.Samurai.EditorTools
                 var bladeBase = Child(grip, "BladeBase", new Vector3(0, .22f, -.035f));
                 var bladeTip = Child(grip, "BladeTip", new Vector3(0, 1.065f, -.11f));
                 var motor = root.GetComponent<CharacterController>(); if (motor == null) motor = root.AddComponent<CharacterController>();
-                motor.height = 1.5f; motor.center = new Vector3(0, .75f, 0); motor.radius = .30f; motor.skinWidth = .025f; motor.stepOffset = .25f; motor.slopeLimit = 50; motor.minMoveDistance = 0;
+                motor.height = 1.5f; motor.center = new Vector3(0, .75f, 0); motor.radius = .35f; motor.skinWidth = .025f; motor.stepOffset = .25f; motor.slopeLimit = 50; motor.minMoveDistance = 0;
                 var actor = root.GetComponent<SamuraiCombatant>(); if (actor == null) actor = root.AddComponent<SamuraiCombatant>();
                 actor.Configure(animator, motor, profile, bladeBase, bladeTip, 1);
                 var brain = root.GetComponent<SamuraiTrainingEnemy>(); if (brain == null) brain = root.AddComponent<SamuraiTrainingEnemy>();

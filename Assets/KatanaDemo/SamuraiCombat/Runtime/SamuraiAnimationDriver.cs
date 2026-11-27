@@ -62,9 +62,12 @@ namespace OCDesign.Samurai
 
         public bool CanPlay(SamuraiActionDefinition action) =>
             action != null && action.IsUsable && HasState(action.stateName);
-        public void SetActionPlayback(SamuraiActionDefinition action, float normalized)
+        public void SetActionPlayback(SamuraiActionDefinition action, float normalized) =>
+            SetActionPlayback(action, normalized, 0f, 0f);
+
+        internal void SetActionPlayback(SamuraiActionDefinition action, float normalized, float hoverSpeed, float deltaTime)
         {
-            if (animator != null) animator.speed = action != null ? action.AttackPlaybackSpeed(normalized) : 1f;
+            if (animator != null) animator.speed = action != null ? action.PlaybackSpeedForFrame(normalized, hoverSpeed, deltaTime) : 1f;
         }
 
         public bool TryProgress(string stateName, out float progress)

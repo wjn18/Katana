@@ -16,6 +16,7 @@ namespace OCDesign.Samurai
         [SerializeField] SamuraiCombatProfile profile;
         [SerializeField] Transform weaponBase;
         [SerializeField] Transform weaponTip;
+        [SerializeField] SamuraiHammerGrip hammerGrip;
         [SerializeField] int team;
         SamuraiVitals vitals;
         SamuraiDefense defense;
@@ -25,6 +26,7 @@ namespace OCDesign.Samurai
         SamuraiDamageResolver damageResolver;
         SamuraiWeaponAttack weapon;
         SamuraiHitStop hitStop;
+        SamuraiHitFlinch hitFlinch;
         SamuraiKnockback knockback;
         SamuraiInputFrame pausedEdges;
         WeaponTrailGizmos diagnostics;
@@ -34,6 +36,7 @@ namespace OCDesign.Samurai
         int suppressedRootMotionAttackSerial = -1;
         float rootMotionNormalized;
         Quaternion rootMotionFacing;
+        SamuraiLandingAim landingAim;
         int evaluatingAttackSerial;
         CharacterController deathCollisionMotor;
         bool deathMotorWasEnabled;
@@ -77,6 +80,7 @@ namespace OCDesign.Samurai
         public bool IsParrying => actions != null && actions.IsParrying;
         public bool IsGuardHit => actions != null && actions.IsGuardHit;
         public bool IsDeflected => actions != null && actions.IsDeflected;
+        public bool IsKnockedDown => actions != null && actions.IsKnockedDown;
         public SamuraiToughness Toughness => actions != null ? actions.Toughness : null;
         public bool IsToughnessBroken => actions != null && actions.IsToughnessBroken;
         public bool IsExecutionVulnerable => actions != null && actions.IsExecutionVulnerable;
@@ -117,6 +121,7 @@ namespace OCDesign.Samurai
         public event Action<SamuraiDamageHit, SamuraiHitResult> AttackReceived;
         /// <summary>仅实际扣血时通知表现层；闪避、普通格挡及弹反不发出。</summary>
         public event Action<SamuraiDamageFeedback> DamageReceived;
+        public event Action<SamuraiDamageFeedback> HealthDamageDealt;
         public event Action CombatReset;
         public event Action StaminaInsufficient;
         // 原事件保持兼容；DamageDealt支持任何实现受击接口的对象。
@@ -140,6 +145,8 @@ namespace OCDesign.Samurai
         void OnDestroy() { ReleaseExecutionGroundSkins();SamuraiBodyCollision.Unregister(this); }
         void OnDisable()
         {
+            hitFlinch?.Stop();
+            actions?.StopTurning();
             // 停用后旧动作的未消费根位移不能在重新启用时追补；新出招或复位恢复。
             if (actions != null) suppressedRootMotionAttackSerial = actions.AttackSerial;
             AbortExecution();
@@ -171,11 +178,19 @@ namespace OCDesign.Samurai
                 rootMotionAttackSerial = actions.AttackSerial;
                 rootMotionNormalized = 0f;
                 rootMotionFacing = transform.rotation;
+                landingAim = default;
             }
             float normalized = Mathf.Max(rootMotionNormalized, actions.StateNormalizedTime);
             var action = actions.ActiveAction;
-            Vector3 delta = rootMotionFacing * (action.RootMotionPosition(normalized)
-                - action.RootMotionPosition(rootMotionNormalized));
+            Vector3 before = action.RootMotionPosition(rootMotionNormalized), after = action.RootMotionPosition(normalized);
+            Vector3 delta;
+            if (landingAim.Locked)
+            {
+                Vector3 start = landingAim.Position(before, rootMotionFacing, rootMotionNormalized, out _);
+                delta = landingAim.Position(after, rootMotionFacing, normalized, out var rotation) - start;
+                transform.rotation = rotation;
+            }
+            else delta = rootMotionFacing * (after - before);
             rootMotionNormalized = normalized;
             if (!Finite(delta)) return;
             movement.DisplaceRootMotion(delta);
@@ -184,6 +199,9 @@ namespace OCDesign.Samurai
         public void Configure(Animator targetAnimator, CharacterController targetMotor,
             SamuraiCombatProfile targetProfile, Transform bladeBase, Transform bladeTip, int targetTeam)
         {
+            actions?.StopTurning();
+            hitFlinch?.Stop();
+            hitFlinch = null;
             ClearHitStop();
             weapon?.Reset();
             RestoreDeathCollision();
@@ -227,16 +245,19 @@ namespace OCDesign.Samurai
         }
         public void ResetCombat()
         {
+            hitFlinch?.Stop();
             AbortExecution(true);
             ClearExecutionPose();
             ClearHitStop();
             rootMotionAttackSerial = -1;
             suppressedRootMotionAttackSerial = -1;
             rootMotionNormalized = 0f;
+            landingAim = default;
             if (!Compose()) return;
             weapon.Reset(); knockback.Clear(); movement.ResetPose(); vitals.Reset();
             LastHitResult = SamuraiHitResult.Ignored;
             actions.Reset();
+            if (hammerGrip != null) hammerGrip.ResetGrip();
             CombatReset?.Invoke();
         }
         public void Tick(SamuraiInputFrame input, float dt)
@@ -262,7 +283,7 @@ namespace OCDesign.Samurai
             if (IsHitStopped)
             {
                 // 被弹反期间的停顿只冻结硬直，不保留能在恢复后自动触发的旧边沿。
-                if (IsDeflected) { pausedEdges = default; return; }
+                if (IsDeflected || IsKnockedDown) { pausedEdges = default; return; }
                 // 只记第一次有效按下的冻结时刻；窗前按键不能在恢复后自动变为残心。
                 bool frostChord = profile.frostMoonEnabled && input.kiPulseHeld
                     && SamuraiActionController.RequestedStance(input) >= 0;
@@ -361,9 +382,11 @@ namespace OCDesign.Samurai
             pausedEdges = default;
             if (input.executionPressed && dt>0f && !float.IsNaN(dt) && !float.IsInfinity(dt)
                 && (TryBackstab(FindBackstabTarget()) || TryExecute(FindExecutionTarget()))) input = default;
-            if (IsExecuting || IsBeingExecuted || IsToughnessBroken) input = default;
+            if (IsExecuting && !AdvanceExecution(dt)) input = default;
+            if (!isActiveAndEnabled) return;
+            if (IsExecuting || IsBeingExecuted || IsToughnessBroken || IsKnockedDown) input = default;
             actions.Tick(input, dt);
-            AdvanceExecution(dt);
+            if (receiverRecovery.pair != null && dt > 0f && !float.IsInfinity(dt)) AdvanceReceiverRecovery();
             if (dt > 0f && !float.IsNaN(dt) && !float.IsInfinity(dt)) knockback.Tick(Mathf.Min(dt, .1f));
         }
         public void ApplyHitStop(float seconds)
@@ -378,14 +401,43 @@ namespace OCDesign.Samurai
         public void AdvanceHitStop(float unscaledDelta) => hitStop?.Advance(unscaledDelta);
         public void ClearHitStop() { hitStop?.Clear(); pausedEdges = default; }
         public void CancelInput() { pausedEdges = default; if (Compose()) actions.CancelInput(); }
-        public void FaceDirection(Vector3 direction, float dt) { if (!IsHitStopped && Compose() && !IsDeflected) movement.FaceDirection(direction, dt); }
+        public void FaceDirection(Vector3 direction, float dt) { if (!IsHitStopped && Compose() && !IsDeflected && !IsKnockedDown) movement.FaceDirection(direction, dt); }
+
+        internal void LockAirborneLanding(SamuraiCombatant target, SamuraiActionDefinition action, float phase)
+        {
+            if (landingAim.Locked || rootMotionAttackSerial != actions.AttackSerial || suppressedRootMotionAttackSerial == actions.AttackSerial
+                || phase >= action.WindupEnd || action.FlightHeight(phase) <= 0f || target.Motor == null
+                || !action.useAttackVolumes || action.attackVolumes == null || action.attackVolumes.Length == 0) return;
+            var volume = action.attackVolumes[0];
+            if (volume == null || !volume.IsUsable) return;
+            // 锤击区域中央对准此刻的玩家站位，角色胶囊落在锤头后方。
+            var contact = volume.Evaluate(action.WindupEnd);
+            Vector3 pivot = action.RootMotionPosition(rootMotionNormalized);
+            Vector3 travel = action.RootMotionPosition(contact.phase) - pivot;
+            Vector3 hammer = Quaternion.Euler(0f, contact.yaw, 0f) * Vector3.forward * ((volume.innerReach + contact.reach) * .5f);
+            Vector3 reach = rootMotionFacing * (travel + hammer);
+            Vector3 predicted = transform.position + reach;
+            Vector3 targetPoint = target.Motor.bounds.center;
+            if (Mathf.Abs(target.Motor.bounds.min.y - predicted.y) > 1.25f) return;
+            targetPoint.y = predicted.y;
+            Vector3 offset = Vector3.ClampMagnitude(targetPoint - predicted, action.landingAimDistance);
+            float yaw = Mathf.Clamp(Vector3.SignedAngle(Vector3.ProjectOnPlane(reach, Vector3.up),
+                Vector3.ProjectOnPlane(reach + offset, Vector3.up), Vector3.up), -55f, 55f);
+            Quaternion turn = Quaternion.AngleAxis(yaw, Vector3.up);
+            Vector3 shift = reach + offset - turn * reach;
+            Vector3 landing = transform.position + turn * (rootMotionFacing * travel) + shift;
+            if (!movement.HasLandingFloor(landing) || !movement.HasLandingFloor(predicted + offset)) return;
+            landingAim = new SamuraiLandingAim { startPhase = phase, endPhase = action.WindupEnd,
+                turnDegrees = yaw, localPivot = pivot, worldShift = shift };
+        }
 
         /// <summary>AI在每击准备期显式请求有限转向；只旋转后续根增量，不追补或重算已走路径。</summary>
         public float ReorientCommittedAttack(Vector3 direction, float maximumDegrees)
         {
             if (Time.timeScale <= 0f || !isActiveAndEnabled || !initialized || actions == null || !actions.IsAttacking
                 || IsHitStopped || IsDeflected || IsToughnessBroken || IsDead
-                || actions.AttackSerial == suppressedRootMotionAttackSerial || !Finite(direction)
+                || actions.AttackSerial == suppressedRootMotionAttackSerial || (landingAim.Locked && rootMotionAttackSerial == actions.AttackSerial)
+                || !Finite(direction)
                 || float.IsNaN(maximumDegrees) || float.IsInfinity(maximumDegrees) || maximumDegrees <= 0f) return 0f;
             direction.y = 0f;
             if (direction.sqrMagnitude < .000001f) return 0f;
@@ -404,6 +456,8 @@ namespace OCDesign.Samurai
         /// <summary>通常由LateUpdate调用；手动模拟时须在Animator.Update和Physics同步之后调用。</summary>
         public void EvaluateWeaponContacts()
         {
+            if (hammerGrip != null && isActiveAndEnabled && actions != null)
+                hammerGrip.Evaluate(actions.IsToughnessBroken || actions.IsGettingUp || IsDead, actions.Clock);
             if (!initialized || !isActiveAndEnabled || IsHitStopped || !IsAttacking || actions.ActiveAction == null || evaluatingWeapon) return;
             evaluatingWeapon = true;
             evaluatingAttackSerial = actions.AttackSerial;
@@ -424,6 +478,7 @@ namespace OCDesign.Samurai
             if (!Compose()) return SamuraiHitResult.Ignored;
             float staminaBefore = vitals.Stamina;
             float healthBefore = vitals.Health;
+            bool wasDown = IsKnockedDown;
             // 在反应动画启动前取刀位；物理胶囊表面的点常在躯干后，不能直接当金属交击位置。
             Vector3 clashPoint;
             bool hasClashPoint = TryGuardClashPoint(hit.Point, out clashPoint);
@@ -431,13 +486,30 @@ namespace OCDesign.Samurai
             SamuraiHitResult result = damageResolver.Resolve(hit, this, actions.Clock);
             if (result == SamuraiHitResult.Ignored) return result;
             float healthDamage = Mathf.Max(0f, healthBefore - vitals.Health);
-            if (result == SamuraiHitResult.Killed && IsDead && deathCollisionMotor != null)
+            if (result == SamuraiHitResult.Hit && healthDamage > 0f && !IsToughnessBroken && !actions.IsGettingUp
+                && (LastHitResisted || !hit.Unblockable && actions.HasSuperArmor)
+                && hit.Source is SamuraiCombatant source && source.TryGetComponent<SamuraiPlayerInput>(out _))
+            {
+                hitFlinch ??= new SamuraiHitFlinch(animator, transform);
+                hitFlinch.Play(hit, profile.resistedHitFlinchDegrees, profile.resistedHitFlinchSeconds);
+            }
+            if (result == SamuraiHitResult.Killed && IsDead && (deathCollisionMotor != null || wasDown))
                 knockback.Clear();
             else if (IsToughnessBroken || protectedAttack && actions.IsAttacking
                 && (result == SamuraiHitResult.Hit || result == SamuraiHitResult.Blocked))
                 knockback.Clear();
-            else if (result == SamuraiHitResult.Hit || result == SamuraiHitResult.GuardBroken || result == SamuraiHitResult.Killed)
-                knockback.Apply(hit.SourcePosition, hit.KnockbackDistance * (LastHitResisted ? profile.resistedKnockbackMultiplier : 1f), hit.KnockbackSeconds);
+            else if (!wasDown && (result == SamuraiHitResult.Hit || result == SamuraiHitResult.GuardBroken || result == SamuraiHitResult.Killed))
+            {
+                float distance = hit.KnockbackDistance;
+                float seconds = hit.KnockbackSeconds;
+                var response = profile.receivedKnockbackByImpact;
+                if (response != null && response.length > 0 && (healthDamage > 0f || result == SamuraiHitResult.GuardBroken))
+                {
+                    distance = Mathf.Max(distance, response.Evaluate(hit.ImpactStrength));
+                    seconds = Mathf.Max(seconds, Mathf.Clamp(.15f + distance * .07f, .15f, .30f));
+                }
+                knockback.Apply(hit.SourcePosition, distance * (LastHitResisted ? profile.resistedKnockbackMultiplier : 1f), seconds);
+            }
             else if (result == SamuraiHitResult.Blocked || result == SamuraiHitResult.PerfectGuard)
             {
                 int tier = SamuraiGuardReactionSelector.StrengthTier(profile, hit.StaminaDamage);
@@ -465,10 +537,18 @@ namespace OCDesign.Samurai
             HitReceived?.Invoke(result);
             if (result != SamuraiHitResult.Dodged) AttackReceived?.Invoke(hit, result);
             if (healthDamage > 0f)
-                DamageReceived?.Invoke(new SamuraiDamageFeedback(hit, result, healthDamage));
+                ReportHealthDamage(hit, result, healthDamage);
             if (result == SamuraiHitResult.Killed) Died?.Invoke();
             return result;
         }
+        void ReportHealthDamage(SamuraiDamageHit hit, SamuraiHitResult result, float amount)
+        {
+            var feedback = new SamuraiDamageFeedback(hit, result, amount);
+            DamageReceived?.Invoke(feedback);
+            if (hit.Source is SamuraiCombatant source && source != null)
+                source.HealthDamageDealt?.Invoke(feedback);
+        }
+
         bool TryGuardClashPoint(Vector3 hitPoint, out Vector3 point)
         {
             point = hitPoint;
@@ -485,13 +565,13 @@ namespace OCDesign.Samurai
             && !float.IsNaN(value.y) && !float.IsInfinity(value.y) && !float.IsNaN(value.z) && !float.IsInfinity(value.z);
         public void Stagger(float seconds)
         {
-            if (!Compose() || IsDead || IsToughnessBroken || IsExecuting) return;
+            if (!Compose() || IsDead || IsToughnessBroken || IsExecuting || IsKnockedDown) return;
             if (actions.Toughness.Deflected(actions.Clock)) actions.ReactToToughnessBreak();
             else actions.ReactToHit(seconds);
         }
         public void ReceiveDeflect(float seconds)
         {
-            if (!isActiveAndEnabled || !Compose() || IsDead || IsToughnessBroken || IsExecuting || IsBeingExecuted) return;
+            if (!isActiveAndEnabled || !Compose() || IsDead || IsToughnessBroken || IsExecuting || IsBeingExecuted || IsKnockedDown) return;
             knockback.Clear();
             if (actions.Toughness.Deflected(actions.Clock)) actions.ReactToToughnessBreak();
             else
@@ -502,6 +582,7 @@ namespace OCDesign.Samurai
         }
         void OnActionStateChanged(string state)
         {
+            if (IsInHitReaction || IsToughnessBroken || IsExecuting || IsDead) hitFlinch?.Stop();
             HandleExecutionStateChanged();
             ClearHitStop();
             weapon.CancelSwing();
@@ -526,7 +607,7 @@ namespace OCDesign.Samurai
         }
         void OnAttackStarted()
         {
-            weapon.BeginSwing(actions.AttackDamageMultiplier, actions.ActiveAction);
+            weapon.BeginSwing(actions.AttackDamageMultiplier, actions.ActiveAction, actions.IsCriticalAttack);
             if (actions.IsCriticalAttack) CriticalAttackStarted?.Invoke();
         }
         void OnKiPulsePerformed(float restored, bool perfect) => KiPulsePerformed?.Invoke(restored, perfect);

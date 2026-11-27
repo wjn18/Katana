@@ -185,6 +185,7 @@ namespace OCDesign.Samurai
             if(executionPose==null)return;
             if(!isActiveAndEnabled||StateName!=executionPoseState){ClearExecutionPose();return;}
             if(executionOwner!=null&&IsBeingExecuted)ApplyExecutionPose(executionOwner.ExecutionReceiverTime);
+            else if(receiverRecovery.pair!=null&&IsBeingExecuted)ApplyExecutionPose(receiverRecovery.pair.ReceiverSecondsAt(receiverRecovery.sourceTime));
             else if(IsDead)ApplyExecutionPose(frozenExecutionCorpseTime>=0?frozenExecutionCorpseTime:settlingCorpsePose&&actions!=null
                 ?Mathf.Clamp(actions.Clock-corpseRestStartedAt,0,executionPose.duration):executionPose.duration);
             else if(actions!=null&&actions.IsGettingUp)ApplyExecutionPose(actions.StateNormalizedTime*executionPose.duration);

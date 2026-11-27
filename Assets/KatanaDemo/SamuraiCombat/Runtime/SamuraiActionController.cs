@@ -7,7 +7,7 @@ namespace OCDesign.Samurai
     /// 行为状态与动作时序。只协调移动/动画/资源服务，不做物理命中查询或读取键鼠。
     /// 输入、AI和未来技能入口都可调用Tick或TryStartAttack。
     /// </summary>
-    public sealed class SamuraiActionController : ISamuraiCombatReactions, ISamuraiGuardReactions, ISamuraiHitReactions, ISamuraiActionView, ISamuraiActionDefense, ISamuraiToughnessReactions
+    public sealed class SamuraiActionController : ISamuraiCombatReactions, ISamuraiGuardReactions, ISamuraiGuardBreakReaction, ISamuraiHitReactions, ISamuraiActionView, ISamuraiActionDefense, ISamuraiToughnessReactions
     {
         readonly SamuraiCombatProfile profile;
         readonly SamuraiCharacterMotor movement;
@@ -18,6 +18,7 @@ namespace OCDesign.Samurai
         readonly SamuraiDodgeFollowUp dodgeFollowUp = new SamuraiDodgeFollowUp();
         readonly SamuraiStanceSelection stanceSelection;
         readonly SamuraiAttackApproach approach;
+        readonly SamuraiActionTurnPresentation turnPresentation;
         SamuraiActionDefinition queuedFinisher, chargeTapAction, chargeHeldAction;
         SamuraiActionDefinition pendingComboTap, pendingComboHold;
         bool pendingComboHeavy;
@@ -31,15 +32,23 @@ namespace OCDesign.Samurai
         bool chargingSheathed;
         bool configurableCharge, chargePendingHold;
         public const float StandaloneHeavyHoldSeconds = .25f;
+        public const string ToughnessKneelEntryState = "ToughnessKneelEntry";
+        const float KneelImpactLeadSeconds = .25f;
+        const float KneelEntryBlendSeconds = .14f;
+        public const string KnockdownFallState = "PlayerKnockdown";
+        public const string KnockdownGroundedState = "PlayerGrounded";
+        public const string KnockdownRiseState = "PlayerRise";
         public const string ToughnessBrokenHealthyState = "ToughnessBrokenHealthy";
         public const string ToughnessBrokenLowHealthState = "ToughnessBrokenLowHealth";
         public const string ToughnessGetupHealthyState = "ToughnessGetupHealthy";
         public const string ToughnessGetupLowHealthState = "ToughnessGetupLowHealth";
         const float ChargeTimeTolerance = .00001f;
         float stateTime, stateDuration = 1f, lastActionNormalized;
+        float hoverPlaybackSpeed;
         float executionGetupExitBlend=-1f;
         Vector3 deflectedRetreatDirection;
         string toughnessBrokenLoopState;
+        (string fall, string grounded, string rise) activeKnockdown;
         float dodgeBufferedUntil = float.NegativeInfinity;
         bool comboQueued, sprintExhausted;
         bool canRaiseDeflectAtInput;
@@ -65,7 +74,8 @@ namespace OCDesign.Samurai
         public SamuraiKiPulse KiPulse { get; } = new SamuraiKiPulse();
         public SamuraiFrostMoon FrostMoon { get; } = new SamuraiFrostMoon();
         public SamuraiToughness Toughness { get; }
-        public bool IsToughnessBroken => Mode == SamuraiCombatMode.ToughnessBroken || Mode == SamuraiCombatMode.BeingExecuted;
+        public bool IsToughnessBroken => Mode == SamuraiCombatMode.ToughnessBreakEntry
+            || Mode == SamuraiCombatMode.ToughnessBroken || Mode == SamuraiCombatMode.BeingExecuted;
         public bool IsExecutionVulnerable => Mode == SamuraiCombatMode.ToughnessBroken;
         public bool IsGettingUp => Mode == SamuraiCombatMode.GuardBreak
             && (StateName == ToughnessGetupHealthyState || StateName == ToughnessGetupLowHealthState
@@ -117,10 +127,11 @@ namespace OCDesign.Samurai
         public bool IsParrying => Mode == SamuraiCombatMode.GuardHit && StateName == "Parry";
         public bool IsGuardHit => Mode == SamuraiCombatMode.GuardHit && !IsParrying;
         public bool IsDeflected => Mode == SamuraiCombatMode.Deflected;
+        public bool IsKnockedDown => Mode == SamuraiCombatMode.Knockdown;
         public float DeflectedRemainingSeconds => IsDeflected ? Mathf.Max(0f, stateDuration - stateTime) : 0f;
         public bool CanAct => Mode == SamuraiCombatMode.Locomotion || Mode == SamuraiCombatMode.Guard;
         public bool IsInHitReaction => Mode == SamuraiCombatMode.Hit || Mode == SamuraiCombatMode.GuardHit
-            || Mode == SamuraiCombatMode.GuardBreak || IsDeflected;
+            || Mode == SamuraiCombatMode.GuardBreak || IsDeflected || IsKnockedDown;
         public bool IsInvulnerable => IsDodging && ActiveAction != null && StateNormalizedTime >= ActiveAction.invulnerableStart
             && StateNormalizedTime < ActiveAction.invulnerableEnd;
         public bool IsParryWindowOpen => defense.WindowOpen(Clock, IsGuarding);
@@ -146,6 +157,9 @@ namespace OCDesign.Samurai
         {
             this.root = root; this.profile = profile; this.movement = movement;
             this.animation = animation; this.vitals = vitals; this.defense = defense;
+            if (profile.actionTurnBlendSeconds > 0f && animation.Animator != null
+                && animation.Animator.transform != root && animation.Animator.transform.IsChildOf(root))
+                turnPresentation = new SamuraiActionTurnPresentation(root, animation.Animator.transform, this);
             stanceSelection = new SamuraiStanceSelection(profile);
             MartialArts = new SamuraiMartialArtLoadout(profile);
             approach = new SamuraiAttackApproach(root, movement, profile);
@@ -171,8 +185,14 @@ namespace OCDesign.Samurai
             Enter(SamuraiCombatMode.Locomotion, IdleStateName, SamuraiAnimationDriver.ClipDuration(IdleClip), true);
         }
         public void CancelInput() => CancelInput(true);
+        internal void StopTurning()
+        {
+            movement.StopTurning();
+            turnPresentation?.Stop();
+        }
         void CancelInput(bool returnToLocomotion)
         {
+            movement.StopTurning();
             ClearGuardContactVisual();
             approach.Reset();
             ClearKiPulse();
@@ -191,7 +211,7 @@ namespace OCDesign.Samurai
         {
             if (dt <= 0f || float.IsNaN(dt) || float.IsInfinity(dt)) return;
             dt = Mathf.Min(dt, .1f);
-            if (IsToughnessBroken || IsExecuting) input = default;
+            if (IsToughnessBroken || IsExecuting || IsKnockedDown) input = default;
             NormalizeCommands(ref input);
             kiPulseStanceAtInput = StanceIndex;
             stanceChangedThisTick = false;
@@ -230,6 +250,18 @@ namespace OCDesign.Samurai
             switch (Mode)
             {
                 case SamuraiCombatMode.Dead: movement.MoveCorpse(dt); return;
+                case SamuraiCombatMode.Knockdown:
+                    movement.Move(Vector3.zero, dt);
+                    if (stateTime >= stateDuration || Mathf.Approximately(stateTime, stateDuration)) AdvanceKnockdown();
+                    break;
+                case SamuraiCombatMode.ToughnessBreakEntry:
+                    movement.Move(Vector3.zero, dt);
+                    if (stateTime >= stateDuration || Mathf.Approximately(stateTime, stateDuration))
+                    {
+                        if (StateName == "Hit") EnterKneelAnimation(Mathf.Max(0f, stateTime - stateDuration));
+                        else EnterToughnessBroken(Mathf.Max(.1f, profile.toughnessBreakSeconds));
+                    }
+                    break;
                 case SamuraiCombatMode.ToughnessBroken:
                     movement.Move(Vector3.zero, dt);
                     if (stateTime >= stateDuration) RecoverFromToughnessBreak();
@@ -352,9 +384,11 @@ namespace OCDesign.Samurai
         bool BeginCharge(SamuraiActionDefinition tap, SamuraiActionDefinition held, bool sheathed, Vector3 facing)
         {
             if (!animation.CanPlay(tap) || !CanAffordRequestedAction(Arts.StaminaCost(tap))) return false;
+            float previousYaw = turnPresentation?.VisibleYaw ?? 0f;
             movement.TurnForAction(facing);
             bool selectable = !sheathed && MartialArts.GetDefinition(StanceIndex, SamuraiMartialArtSlot.ChargedHeavy) != null;
             Enter(SamuraiCombatMode.Charge, selectable ? IdleStateName : ChargeState(held), Mathf.Max(.1f, profile.chargeSeconds));
+            turnPresentation?.Begin(previousYaw, 0f, Mathf.Min(1f, profile.actionTurnBlendSeconds / stateDuration));
             chargeTapAction = tap; chargeHeldAction = held; chargingSheathed = sheathed;
             configurableCharge = chargePendingHold = selectable;
             dodgeBufferedUntil = float.NegativeInfinity;
@@ -454,16 +488,28 @@ namespace OCDesign.Samurai
             bool moving = move.sqrMagnitude > .001f;
             float cost = Mathf.Max(0f, profile.sprintStaminaPerSecond) * dt;
             if (!input.sprint || vitals.Stamina >= vitals.MaxStamina * .15f) sprintExhausted = false;
-            if (moving && input.sprint && (!vitals.CanAfford(cost) || vitals.Stamina <= .1f))
+            bool canSprint = profile.CanBeKnockedDown ? vitals.Stamina > 0f : vitals.CanAfford(cost) && vitals.Stamina > .1f;
+            if (moving && input.sprint && !canSprint)
             {
                 if (!sprintExhausted) StaminaInsufficient?.Invoke();
                 sprintExhausted = true;
             }
-            bool running = moving && input.sprint && !sprintExhausted && vitals.CanAfford(cost) && vitals.Stamina > .1f;
-            if (running) { ClearKiPulse(); vitals.Spend(cost, Clock); }
+            bool running = moving && input.sprint && !sprintExhausted && canSprint;
+            if (running)
+            {
+                ClearKiPulse();
+                if (SpendCausesKnockdown(cost)) { movement.Move(Vector3.zero, dt); return; }
+            }
             movement.FaceDirection(facing, dt);
             Vector3 beforeMove = root.position;
-            movement.Move(move * (running ? profile.runSpeed : profile.walkSpeed), dt);
+            float speed = running ? profile.runSpeed : profile.walkSpeed;
+            if (profile.turnSmoothTime > 0f && moving && input.facingWorld.sqrMagnitude < .0001f)
+            {
+                // Shorten the first step of a free turn. Locked strafes use their full stride.
+                float alignment = Vector3.Dot(movement.Forward, move.normalized);
+                speed *= Mathf.SmoothStep(.4f, 1f, Mathf.InverseLerp(-1f, .5f, alignment));
+            }
+            movement.Move(move * speed, dt);
             Vector3 traveled = root.position - beforeMove; traveled.y = 0f;
             // 只有确实跑动才积累资格；贴墙空跑或停下不能蓄出冲刺攻击。
             IsSprinting = running && traveled.sqrMagnitude > .000001f;
@@ -511,7 +557,7 @@ namespace OCDesign.Samurai
             var action = ActiveAction;
             if (action == null) { EnterLocomotion(); movement.Move(Vector3.zero, dt); return; }
             float normalized = StateNormalizedTime;
-            animation.SetActionPlayback(action, normalized);
+            animation.SetActionPlayback(action, normalized, hoverPlaybackSpeed, dt);
             // 恢复旧四连的架势继续使用原闪避/冲刺回接；其他动作链不混入跨来源接点。
             bool legacyCombo = UsesLegacyCombo();
             bool fromDodgeAttack = legacyCombo && action == profile.dodgeAttack;
@@ -557,7 +603,7 @@ namespace OCDesign.Samurai
             if (input.lightPressed && !input.guardLightPressed && !input.guardHeavyPressed && queuedFinisher == null
                 && !consumedComboHeavy && !strongInput && !strongQueued && !comboQueued && nextCombo != null && comboWindow)
                 comboQueued = true;
-            if (action.useRootMotion) movement.Move(Vector3.zero, dt);
+            if (action.useRootMotion) movement.ApplyRootMotionGravity(action, previousNormalized, normalized, dt);
             else approach.MoveAction(action, actionDirection, previousNormalized, normalized, dt);
             if (normalized >= action.CancelStart)
             {
@@ -693,7 +739,7 @@ namespace OCDesign.Samurai
 
         /// <summary>对外动作请求只接受可行动状态；连段和蓄力由Tick在合法窗口内提交。</summary>
         public bool TryStartAttack(SamuraiActionDefinition next, int nextComboIndex, Vector3 direction)
-            => CanAct && CommitAttack(next, nextComboIndex, direction);
+            => CanAct && CommitAttack(next, nextComboIndex, direction) && IsAttacking;
 
         bool CommitAttack(SamuraiActionDefinition next, int nextComboIndex, Vector3 direction, bool critical = false,
             bool continuation = false, bool fullyChargedRelease = false, float transitionSeconds = -1f,
@@ -702,17 +748,27 @@ namespace OCDesign.Samurai
             if (!animation.CanPlay(next)) return false;
             float staminaCost = frostMoon ? 0f : Arts.StaminaCost(next);
             if (!CanAffordRequestedAction(staminaCost)) return false;
+            float beforePayment = vitals.Stamina;
+            // The command is consumed on exhaustion. Its caller must not start a fallback attack or guard.
+            if (SpendCausesKnockdown(staminaCost)) return true;
             bool enhanced = Arts.CommitAttack(next, out bool activated);
             FrostMoon.Clear();
-            float beforePayment = vitals.Stamina;
-            vitals.Spend(staminaCost, Clock); movement.TurnForAction(direction);
+            float previousYaw = turnPresentation?.VisibleYaw ?? 0f;
+            movement.TurnForAction(direction);
             Enter(SamuraiCombatMode.Attack, next.stateName, next.Duration,
                 immediate: next.useRootMotion,
                 normalizedStart: normalizedStart,
                 transitionSeconds: transitionSeconds >= 0f ? transitionSeconds : continuation ? next.comboBlendSeconds : -1f,
                 fullyChargedRelease: fullyChargedRelease);
             ActiveAction = next; ComboIndex = nextComboIndex; actionDirection = movement.Forward;
-            animation.SetActionPlayback(next, normalizedStart);
+            if (turnPresentation != null)
+            {
+                float blendPhase = profile.actionTurnBlendSeconds * next.AttackPlaybackSpeed(normalizedStart) / next.Duration;
+                float availablePhase = .7f * Mathf.Max(0f, next.WindupEnd - normalizedStart);
+                turnPresentation.Begin(previousYaw, normalizedStart, normalizedStart + Mathf.Min(blendPhase, availablePhase));
+            }
+            hoverPlaybackSpeed = next.RollHoverPlaybackSpeed();
+            animation.SetActionPlayback(next, normalizedStart, hoverPlaybackSpeed, 0f);
             if (nextComboIndex < 0 && CurrentStrongCombo != null) StrongComboIndex = Array.IndexOf(CurrentStrongCombo, next);
             if (profile.kiPulseEnabled)
                 KiPulse.BeginAttack(beforePayment - vitals.Stamina, profile.kiPulseRecoveryFraction, continuation,
@@ -740,7 +796,7 @@ namespace OCDesign.Samurai
             int index = (Mathf.RoundToInt(Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg / 45f) + 8) % 8;
             var dodge = profile.dodges[index];
             if (!animation.CanPlay(dodge) || !CanAffordRequestedAction(dodge.staminaCost)) return false;
-            vitals.Spend(dodge.staminaCost, Clock);
+            if (SpendCausesKnockdown(dodge.staminaCost)) return true;
             Enter(SamuraiCombatMode.Dodge, dodge.stateName, dodge.Duration);
             ActiveAction = dodge; actionDirection = direction; dodgeBufferedUntil = float.NegativeInfinity;
             dodgeFollowUp.BeginDodge();
@@ -853,11 +909,15 @@ namespace OCDesign.Samurai
         void Enter(SamuraiCombatMode next, string state, float duration, bool immediate = false, float normalizedStart = 0f,
             float transitionSeconds = -1f, bool fullyChargedRelease = false)
         {
+            turnPresentation?.Stop();
+            if (next != SamuraiCombatMode.Locomotion && next != SamuraiCombatMode.Guard) movement.StopTurning();
             ClearGuardContactVisual();
             executionGetupExitBlend=-1f;
-            if (next != SamuraiCombatMode.ToughnessBroken && next != SamuraiCombatMode.BeingExecuted)
+            if (next != SamuraiCombatMode.ToughnessBreakEntry && next != SamuraiCombatMode.ToughnessBroken
+                && next != SamuraiCombatMode.BeingExecuted)
                 toughnessBrokenLoopState = null;
             if (next != SamuraiCombatMode.Attack) animation.SetActionPlayback(null, 0f);
+            hoverPlaybackSpeed = 0f;
             approach.Reset();
             playingKiPulseAnimation = false;
             kiPulseAnimationStance = null;
@@ -958,13 +1018,18 @@ namespace OCDesign.Samurai
         }
         public void ReactToHit(float seconds)
         {
-            if (IsToughnessBroken || IsDead) return;
+            if (IsToughnessBroken || IsDead || IsKnockedDown) return;
             Enter(SamuraiCombatMode.Hit, "Hit", Mathf.Max(.05f, seconds));
             vitals.DelayRecovery(Clock);
         }
         public void ReactToHit(SamuraiDamageHit hit)
         {
-            if (IsDead || IsToughnessBroken) return;
+            if (IsDead || IsToughnessBroken || IsKnockedDown) return;
+            if (profile.IsKnockdownHit(hit))
+            {
+                BeginKnockdown(SamuraiHitReactionSelector.KnockdownDirection(hit.SourcePosition, root));
+                return;
+            }
             if (!profile.directionalHitReactionsEnabled)
             {
                 ReactToHit(SamuraiAnimationDriver.ClipDuration(profile.hit));
@@ -981,7 +1046,7 @@ namespace OCDesign.Samurai
         }
         public void ReactToDeflected(float seconds)
         {
-            if (IsDead || IsToughnessBroken) return;
+            if (IsDead || IsToughnessBroken || IsKnockedDown) return;
             comboQueued = false;
             dodgeBufferedUntil = float.NegativeInfinity;
             canRaiseDeflectAtInput = false;
@@ -1029,10 +1094,54 @@ namespace OCDesign.Samurai
                 ? Mathf.Max(.01f, profile.deflectSuccessRecoverySeconds) : Mathf.Max(.05f, profile.parrySuccessRecoverySeconds))
                 : SamuraiAnimationDriver.ClipDuration(profile.guardHit));
         }
-        public void ReactToGuardBreak()
+        public void ReactToGuardBreak() => ReactToGuardBreak(SamuraiHitDirection.Front);
+        public void ReactToGuardBreak(SamuraiDamageHit hit)
+            => ReactToGuardBreak(SamuraiHitReactionSelector.KnockdownDirection(hit.SourcePosition, root));
+        void ReactToGuardBreak(SamuraiHitDirection from)
         {
             StaminaInsufficient?.Invoke();
+            if (profile.CanBeKnockedDown) { BeginKnockdown(from); return; }
             Enter(SamuraiCombatMode.GuardBreak, "GuardBreak", SamuraiAnimationDriver.ClipDuration(profile.guardBreak));
+        }
+        bool SpendCausesKnockdown(float cost)
+        {
+            float before = vitals.Stamina;
+            vitals.Spend(cost, Clock);
+            if (!profile.CanBeKnockedDown || cost <= 0f || before <= 0f || vitals.Stamina > 0f) return false;
+            StaminaInsufficient?.Invoke();
+            BeginKnockdown();
+            return true;
+        }
+        public static (string fall, string grounded, string rise) KnockdownStates(SamuraiHitDirection from)
+        {
+            switch (from)
+            {
+                case SamuraiHitDirection.Back: return ("PlayerKnockdownFromBack", "PlayerGroundedFromBack", "PlayerRiseFromBack");
+                case SamuraiHitDirection.Left: return ("PlayerKnockdownFromLeft", "PlayerGroundedFromLeft", "PlayerRiseFromLeft");
+                case SamuraiHitDirection.Right: return ("PlayerKnockdownFromRight", "PlayerGroundedFromRight", "PlayerRiseFromRight");
+                default: return (KnockdownFallState, KnockdownGroundedState, KnockdownRiseState);
+            }
+        }
+        void BeginKnockdown(SamuraiHitDirection from = SamuraiHitDirection.Front)
+        {
+            if (IsKnockedDown || IsDead) return;
+            activeKnockdown = KnockdownStates(from);
+            if (from != SamuraiHitDirection.Front && (!animation.HasState(activeKnockdown.fall)
+                || !animation.HasState(activeKnockdown.grounded) || !animation.HasState(activeKnockdown.rise)))
+                activeKnockdown = KnockdownStates(SamuraiHitDirection.Front);
+            CancelInput(false);
+            AttackSerial++;
+            // All directions use the same recovery clock. The front fall settles before its source loop wraps.
+            Enter(SamuraiCombatMode.Knockdown, activeKnockdown.fall, profile.knockdownFall.length * .85f, transitionSeconds: .08f);
+        }
+        void AdvanceKnockdown()
+        {
+            if (StateName == activeKnockdown.rise) { EnterLocomotion(.09f); return; }
+            bool landed = StateName == activeKnockdown.fall;
+            float duration = landed ? Mathf.Max(.05f, profile.knockdownGroundedSeconds) : profile.knockdownRise.length;
+            float overrun = Mathf.Max(0f, stateTime - stateDuration);
+            Enter(SamuraiCombatMode.Knockdown, landed ? activeKnockdown.grounded : activeKnockdown.rise, duration,
+                normalizedStart: overrun / duration, transitionSeconds: .055f);
         }
         public void ReactToDeath()
         {
@@ -1044,12 +1153,28 @@ namespace OCDesign.Samurai
         {
             if (IsDead || IsToughnessBroken) return;
             defense.CancelInput(); AttackSerial++;
+            if (profile.toughnessKneelEntry != null && animation.HasState(ToughnessKneelEntryState)
+                && profile.toughnessBrokenLowHealthLoop != null && animation.HasState(ToughnessBrokenLowHealthState))
+            {
+                toughnessBrokenLoopState = ToughnessBrokenLowHealthState;
+                if (profile.hit != null && animation.HasState("Hit"))
+                    Enter(SamuraiCombatMode.ToughnessBreakEntry, "Hit", Mathf.Min(KneelImpactLeadSeconds, profile.hit.length),
+                        immediate: StateName == "Hit");
+                else EnterKneelAnimation(0f);
+                return;
+            }
             // 在进入时只选一次；后续受击跨越50%也不重播或刷新原破韧时钟。
             bool healthy = vitals.Health >= vitals.MaxHealth * .5f;
             var clip = healthy ? profile.toughnessBrokenHealthyLoop : profile.toughnessBrokenLowHealthLoop;
             string state = healthy ? ToughnessBrokenHealthyState : ToughnessBrokenLowHealthState;
             toughnessBrokenLoopState = clip != null && animation.HasState(state) ? state : null;
             EnterToughnessBroken(Mathf.Max(.1f, profile.toughnessBreakSeconds));
+        }
+        void EnterKneelAnimation(float elapsed)
+        {
+            float duration = SamuraiAnimationDriver.ClipDuration(profile.toughnessKneelEntry);
+            Enter(SamuraiCombatMode.ToughnessBreakEntry, ToughnessKneelEntryState, duration,
+                normalizedStart: elapsed / duration, transitionSeconds: KneelEntryBlendSeconds);
         }
         public void ResumeToughnessBreak(float remaining)
         {

@@ -35,7 +35,7 @@ namespace OCDesign.Samurai
 
     public enum SamuraiHitResult { Ignored, Dodged, Hit, Blocked, PerfectGuard, GuardBroken, Killed, Parried }
     public enum SamuraiCombatMode { Locomotion, Attack, Dodge, Charge, Guard, GuardHit, Hit, GuardBreak, Dead, Deflected,
-        ToughnessBroken, Executing, BeingExecuted, ParryReady }
+        ToughnessBroken, Executing, BeingExecuted, ParryReady, ToughnessBreakEntry, Knockdown }
     public enum SamuraiGuardSide { Automatic, Guard, GuardB }
 
     public interface ISamuraiVitalsView
@@ -100,6 +100,7 @@ namespace OCDesign.Samurai
         public float ToughnessDamage, ImpactStrength;
         public float KnockbackDistance, KnockbackSeconds;
         public bool Unblockable;
+        public bool IsCritical;
         public Vector3 SourcePosition, Point;
         /// <summary>实际接触刀段在本次扫掠中的世界位移，用于判定挥刀来向。</summary>
         public Vector3 BladeMotion;
@@ -138,6 +139,11 @@ namespace OCDesign.Samurai
     public interface ISamuraiGuardReactions
     {
         void ReactToGuard(bool perfect, SamuraiDamageHit hit);
+    }
+
+    public interface ISamuraiGuardBreakReaction
+    {
+        void ReactToGuardBreak(SamuraiDamageHit hit);
     }
 
     /// <summary>攻击中的可选防御能力；窗口随真实动作进度，不替换防御输入或受击接口。</summary>

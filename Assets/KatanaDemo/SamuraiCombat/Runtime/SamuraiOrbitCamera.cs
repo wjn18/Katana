@@ -11,6 +11,8 @@ namespace OCDesign.Samurai
         public SamuraiPlayerInput input;
         public SamuraiTargetLock targetLock;
         public Vector3 targetOffset = new Vector3(0f, 1.15f, 0f);
+        [Tooltip("沿镜头右方和上方平移的距离（米）。正值让角色偏向画面左下。")]
+        public Vector2 framingOffset;
         [Min(0.2f)] public float distance = 4.5f;
         public Vector2 distanceLimits = new Vector2(1.8f, 7f);
         public Vector2 pitchLimits = new Vector2(8f, 68f);
@@ -43,8 +45,10 @@ namespace OCDesign.Samurai
         [Tooltip("渐隐挡住玩家视线的已配置建筑构件，同时显示角色和周围场景。")]
         public bool softenPlayerOcclusion = true;
 
+        private const float FlightFootMargin = .12f;
         private readonly RaycastHit[] collisionHits = new RaycastHit[48];
         private SamuraiCameraOcclusion occlusion;
+        private Camera view;
         private Vector3 pivot;
         private Vector3 pivotVelocity;
         private float yaw;
@@ -54,6 +58,9 @@ namespace OCDesign.Samurai
         private float yawVelocity;
         private float pitchVelocity;
         private float framingDistance;
+        private float airbornePlayerFraming;
+        private float flightViewLift;
+        public float FlightViewLift => flightViewLift;
         private bool initialized;
         private Transform followedTarget;
         private SamuraiCombatant followedActor;
@@ -80,6 +87,7 @@ namespace OCDesign.Samurai
 
         private void OnEnable()
         {
+            view = GetComponent<Camera>();
             if (Application.isPlaying)
                 occlusion = new SamuraiCameraOcclusion(this);
             ResetView();
@@ -111,7 +119,9 @@ namespace OCDesign.Samurai
         }
 
         /// <summary>角色复位或传送后清理相机跟随惯性。</summary>
-        public void ResetView()
+        public void ResetView() => ResetView(target ? target.eulerAngles.y + initialYaw : 0f, initialPitch);
+
+        internal void ResetView(float heading, float elevation)
         {
             ViewReset?.Invoke();
             HasSolvedPose = false;
@@ -119,13 +129,14 @@ namespace OCDesign.Samurai
             ClearFrostMoonLag();
             initialized = target != null;
             pivotVelocity = Vector3.zero;
+            airbornePlayerFraming = flightViewLift = 0f;
             distanceVelocity = 0f;
             yawVelocity = pitchVelocity = 0f;
             if (!initialized) return;
             previousTargetPosition = target.position;
             pivot = target.position + targetOffset;
-            yaw = target.eulerAngles.y + initialYaw;
-            pitch = Mathf.Clamp(initialPitch, pitchLimits.x, pitchLimits.y);
+            yaw = heading;
+            pitch = Mathf.Clamp(elevation, pitchLimits.x, pitchLimits.y);
             currentDistance = distance;
             framingDistance = distance;
             PlaceCamera(0f);
@@ -158,13 +169,23 @@ namespace OCDesign.Samurai
             // receiver through the lethal contact until the complete reaction has played.
             var framingTarget = BackstabFramingTarget;
             if (framingTarget == null && targetLock != null) framingTarget = targetLock.CurrentTarget;
+            var strike = framingTarget != null && framingTarget.IsAttacking ? framingTarget.Actions.ActiveAction : null;
+            float phase = strike != null ? framingTarget.StateNormalizedTime : 0f;
+            float lift = strike != null ? strike.FlightHeight(phase) : 0f;
+            bool aerialWindup = strike != null && strike.rootMotionHeight != null && strike.rootMotionHeight.length > 0
+                && (phase < strike.WindupEnd || lift > 0f);
+            airbornePlayerFraming = Mathf.MoveTowards(airbornePlayerFraming, aerialWindup ? 1f : 0f, deltaTime / .35f);
+            flightViewLift = Mathf.MoveTowards(flightViewLift, lift, (lift > flightViewLift ? 22f : 10f) * deltaTime);
             if (framingTarget != null)
             {
                 float humanFraming = HumanTargetFramingWeight(framingTarget);
                 Vector3 targetPoint = SamuraiTargetLock.AimPoint(framingTarget);
+                // 起跳前把支点和镜距平滑交还给玩家。空中才锁定时，也只用鬼将地面的高度过渡。
+                targetPoint.y -= lift;
                 Vector3 direction = targetPoint - destination;
                 Vector3 planar = new Vector3(direction.x, 0f, direction.z);
-                destination = Vector3.Lerp(destination, targetPoint, 0.5f);
+                float targetWeight = .5f * Mathf.SmoothStep(1f, 0f, airbornePlayerFraming);
+                destination = Vector3.Lerp(destination, targetPoint, targetWeight);
                 if (planar.sqrMagnitude > 0.0025f)
                 {
                     float desiredYaw = Mathf.Atan2(planar.x, planar.z) * Mathf.Rad2Deg
@@ -176,10 +197,9 @@ namespace OCDesign.Samurai
                     Mathf.Max(initialPitch, humanTargetLockPitch), humanFraming), pitchLimits.x, pitchLimits.y);
                 pitch = lockRotationSmoothTime <= 0f ? desiredPitch : Mathf.SmoothDampAngle(pitch, desiredPitch,
                     ref pitchVelocity, lockRotationSmoothTime, Mathf.Infinity, deltaTime);
-                // 以双方中点取景，目标越远相机适度后退，玩家与目标均保留在同一视野。
-                framingDistance += planar.magnitude * 0.5f;
+                framingDistance += planar.magnitude * targetWeight;
             }
-            else yawVelocity = pitchVelocity = 0f;
+            else { yawVelocity = pitchVelocity = 0f; }
             UpdateFrostMoonLag(targetDelta, middleFrostMoon, deltaTime);
             destination += frostMoonLag;
             // 大幅传送时直接对齐，避免平滑轨迹从墙或地板内穿过。
@@ -195,6 +215,24 @@ namespace OCDesign.Samurai
 
         private SamuraiCombatant BackstabFramingTarget => followedActor != null && followedActor.IsBackstabbing
             ? followedActor.ActiveBackstabTarget : null;
+
+        internal float FlightFieldOfViewOffset(float baseFieldOfView)
+        {
+            float usualOffset = Mathf.Min(11f, flightViewLift * 3f);
+            var foe = targetLock != null ? targetLock.CurrentTarget : null;
+            if (flightViewLift <= 0f || foe == null || foe.Motor == null) return usualOffset;
+
+            // 贴墙或近距离锁定时，按脚下到鬼将头顶的夹角适量放宽视野。
+            var motor = foe.Motor;
+            Vector3 top = motor.transform.TransformPoint(motor.center + Vector3.up * (motor.height * .5f));
+            Quaternion toView = Quaternion.Inverse(UnshakenRotation);
+            Vector3 feet = toView * (target.position - UnshakenPosition);
+            Vector3 crown = toView * (top - UnshakenPosition);
+            float span = Mathf.Atan2(crown.y, crown.z) - Mathf.Atan2(feet.y, feet.z);
+            float halfSpan = Mathf.Clamp(span * .5f, 0f, Mathf.PI * .45f);
+            float neededFov = 2f * Mathf.Atan(Mathf.Tan(halfSpan) / (1f - 2f * FlightFootMargin)) * Mathf.Rad2Deg;
+            return Mathf.Clamp(neededFov - baseFieldOfView, usualOffset, Mathf.Min(40f, 11.5f * flightViewLift));
+        }
 
         private float HumanTargetFramingWeight(SamuraiCombatant lockedActor)
         {
@@ -250,7 +288,13 @@ namespace OCDesign.Samurai
         private void PlaceCamera(float deltaTime)
         {
             Quaternion rotation = Quaternion.Euler(pitch, yaw, 0f);
-            Vector3 backward = rotation * Vector3.back;
+            // 抬头时镜头绕水平支点转动，让栈台和斜坡上的相机保持离地。
+            Vector3 backward = pitch < 0f ? Quaternion.Euler(0f, yaw, 0f) * Vector3.back : rotation * Vector3.back;
+            if (framingOffset != Vector2.zero)
+            {
+                Vector3 offset = rotation * new Vector3(framingOffset.x, framingOffset.y, 0f);
+                backward = (backward * framingDistance + offset).normalized;
+            }
             float safeDistance = framingDistance;
             int count = Physics.SphereCastNonAlloc(pivot, collisionRadius, backward, collisionHits,
                 framingDistance + collisionPadding, obstacleMask, QueryTriggerInteraction.Ignore);
@@ -277,9 +321,28 @@ namespace OCDesign.Samurai
             else currentDistance = Mathf.SmoothDamp(currentDistance, safeDistance, ref distanceVelocity,
                 distanceSmoothTime, Mathf.Infinity, deltaTime);
             UnshakenPosition = pivot + backward * currentDistance;
-            UnshakenRotation = rotation;
+            UnshakenRotation = FlightRotation(rotation);
             HasSolvedPose = true;
             transform.SetPositionAndRotation(UnshakenPosition, UnshakenRotation);
+        }
+
+        private Quaternion FlightRotation(Quaternion rotation)
+        {
+            if (flightViewLift <= 0f || view == null || view.orthographic) return rotation;
+            // 避障只决定镜位。抬头只转动视线，并按玩家脚下到画面底边的余量限制仰角。
+            Vector3 feet = Quaternion.Inverse(rotation) * (target.position - UnshakenPosition);
+            float footElevation = Mathf.Atan2(feet.y, feet.z);
+            float lowerViewAngle = Mathf.Atan((1f - 2f * FlightFootMargin) * Mathf.Tan(view.fieldOfView * .5f * Mathf.Deg2Rad));
+            float pitchRoom = Mathf.Max(0f, footElevation + lowerViewAngle);
+            float lookUp = Mathf.Atan2(flightViewLift, Mathf.Max(.2f, currentDistance));
+            return rotation * Quaternion.AngleAxis(-Mathf.Min(lookUp, pitchRoom) * Mathf.Rad2Deg, Vector3.right);
+        }
+
+        internal void RefreshFlightPitch()
+        {
+            if (!HasSolvedPose || flightViewLift <= 0f || target == null) return;
+            UnshakenRotation = FlightRotation(Quaternion.Euler(pitch, yaw, 0f));
+            transform.rotation = UnshakenRotation;
         }
 
         private bool IsIgnoredCollider(Transform other)
@@ -297,7 +360,7 @@ namespace OCDesign.Samurai
             distanceLimits.x = Mathf.Max(0.2f, distanceLimits.x);
             distanceLimits.y = Mathf.Max(distanceLimits.x, distanceLimits.y);
             distance = Mathf.Clamp(distance, distanceLimits.x, distanceLimits.y);
-            pitchLimits.x = Mathf.Clamp(pitchLimits.x, -10f, 80f);
+            pitchLimits.x = Mathf.Clamp(pitchLimits.x, -60f, 80f);
             pitchLimits.y = Mathf.Clamp(pitchLimits.y, pitchLimits.x, 85f);
             initialPitch = Mathf.Clamp(initialPitch, pitchLimits.x, pitchLimits.y);
             collisionRadius = Mathf.Max(0.01f, collisionRadius);

@@ -18,13 +18,17 @@ namespace OCDesign.Samurai
         readonly SamuraiAttackVolumeDetector volumeDetector = new SamuraiAttackVolumeDetector();
         readonly List<WeaponTrailContact> windowContacts = new List<WeaponTrailContact>(32);
         readonly HashSet<ISamuraiDamageReceiver> targets = new HashSet<ISamuraiDamageReceiver>();
+        readonly HashSet<ISamuraiDamageReceiver> finalWaveTargets = new HashSet<ISamuraiDamageReceiver>();
         Vector3 previousBase, previousTip, previousOwnerPosition;
         Quaternion previousOwnerRotation;
         float previousNormalized;
         float swingDamageMultiplier = 1f;
+        bool criticalSwing;
         bool sampleValid, historyValid, sampling;
         uint swingRevision;
         int hitWindowIndex = -1;
+        SamuraiStrikeWave groundWave;
+        bool groundWaveReleased;
         public event Action<WeaponTrailSweep> SweepQueried;
         public event Action<SamuraiAttackVolume, Vector3, Quaternion, float> VolumeQueried;
         public event Action<ISamuraiDamageReceiver, SamuraiHitResult, Vector3> ContactResolved;
@@ -42,10 +46,12 @@ namespace OCDesign.Samurai
                 rightToes = animator.GetBoneTransform(HumanBodyBones.RightToes);
             }
         }
-        public void BeginSwing(float damageMultiplier = 1f, SamuraiActionDefinition strike = null)
+        public void BeginSwing(float damageMultiplier = 1f, SamuraiActionDefinition strike = null, bool critical = false)
         {
+            ClearGroundWave();
             swingRevision++;
             swingDamageMultiplier = Mathf.Max(1f, damageMultiplier);
+            criticalSwing = critical;
             targets.Clear();
             hitWindowIndex = -1;
             sampleValid = TryEndpoints(strike, out previousBase, out previousTip);
@@ -56,6 +62,7 @@ namespace OCDesign.Samurai
         }
         public void CancelSwing()
         {
+            ClearGroundWave();
             swingRevision++;
             swingDamageMultiplier = 1f;
             sampleValid = false;
@@ -64,6 +71,14 @@ namespace OCDesign.Samurai
         public void Reset()
         {
             CancelSwing(); targets.Clear(); HistoryCleared?.Invoke();
+        }
+
+        void ClearGroundWave()
+        {
+            groundWave?.Dispose();
+            groundWave = null;
+            groundWaveReleased = false;
+            finalWaveTargets.Clear();
         }
 
         public void Sample(float normalized, SamuraiActionDefinition strike, Vector3 bodyPoint, Func<bool> canContinue)
@@ -163,6 +178,26 @@ namespace OCDesign.Samurai
             }
             // 回调可能弹反、切换招式或复位，不能将旧轨迹写回新一招。
             if (!CanContinue(revision, canContinue)) return;
+            if (strike.groundWaveMaterial)
+            {
+                if (!groundWaveReleased && normalized >= strike.groundWavePhase)
+                {
+                    groundWaveReleased = true;
+                    float at = Mathf.InverseLerp(previousNormalized, normalized, strike.groundWavePhase);
+                    Quaternion facing = Quaternion.Slerp(previousOwnerRotation, owner.DamageRoot.rotation, at)
+                        * Quaternion.Euler(0f, strike.groundWaveYaw, 0f);
+                    groundWave = SamuraiStrikeWave.Launch(strike, owner.DamageRoot,
+                        Vector3.Lerp(previousOwnerPosition, owner.DamageRoot.position, at), facing, profile.obstructionMask, this);
+                }
+                if (groundWave != null)
+                {
+                    windowContacts.Clear();
+                    groundWave.Sample(normalized, profile.hitMask, this, windowContacts);
+                    ResolveContacts(windowContacts, strike, strike.DamageWindowCount - 1, groundWave.Origin + Vector3.up * .35f,
+                        canContinue, revision, default, false, groundWave.Origin);
+                    if (!CanContinue(revision, canContinue)) return;
+                }
+            }
             previousBase = currentBase; previousTip = currentTip; previousNormalized = normalized; sampleValid = hasEndpoints; historyValid = true;
             previousOwnerPosition = owner.DamageRoot.position;
             previousOwnerRotation = owner.DamageRoot.rotation;
@@ -253,25 +288,28 @@ namespace OCDesign.Samurai
         static bool FiniteRangePoint(Vector3 p) => SamuraiAttackVolume.Finite(p.x) && SamuraiAttackVolume.Finite(p.y) && SamuraiAttackVolume.Finite(p.z);
 
         void ResolveContacts(IReadOnlyList<WeaponTrailContact> contacts, SamuraiActionDefinition strike, int windowIndex,
-            Vector3 bodyPoint, Func<bool> canContinue, uint revision, WeaponTrailSweep sweep, bool swept)
+            Vector3 bodyPoint, Func<bool> canContinue, uint revision, WeaponTrailSweep sweep, bool swept, Vector3? sourcePosition = null)
         {
+            // 浪头可能先于末锤的近身命中窗抵达。两者共用这次出招的命中记录。
+            var hitTargets = strike.groundWaveMaterial && windowIndex == strike.DamageWindowCount - 1 ? finalWaveTargets : targets;
             for (int i = 0; i < contacts.Count && CanContinue(revision, canContinue); i++)
             {
                 WeaponTrailContact contact = contacts[i];
                 var target = Receiver(contact.Collider);
-                if (!ValidTarget(target) || targets.Contains(target)) continue;
+                if (!ValidTarget(target) || hitTargets.Contains(target)) continue;
                 if (detector.Obstructed(bodyPoint, contact.Point, profile.obstructionMask, this)
                     || detector.Obstructed(contact.BladeBase, contact.Point, profile.obstructionMask, this)) continue;
                 if (!CanContinue(revision, canContinue)) return;
-                targets.Add(target);
+                hitTargets.Add(target);
                 SamuraiHitResult result = target.ReceiveHit(new SamuraiDamageHit
                 {
                     Damage = strike.damage * swingDamageMultiplier, StaminaDamage = strike.staminaDamage, Unblockable = strike.unblockable,
+                    IsCritical = criticalSwing,
                     ToughnessDamage = strike.ToughnessDamageAt(windowIndex), ImpactStrength = strike.ImpactStrengthAt(windowIndex),
                     KnockbackDistance = strike.knockbackDistance, KnockbackSeconds = strike.knockbackSeconds,
                     BladeMotion = contact.HasMotion ? contact.Motion : ContactMotion(sweep, contact.Point, swept ? contact.Time : 1f),
                     GuardReactionSide = strike.guardReactionSide,
-                    SourcePosition = owner.DamageRoot.position, Point = contact.Point, Source = owner
+                    SourcePosition = sourcePosition ?? owner.DamageRoot.position, Point = contact.Point, Source = owner
                 });
                 ContactResolved?.Invoke(target, result, contact.Point);
                 if (!CanContinue(revision, canContinue)) return;
