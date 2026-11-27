@@ -32,7 +32,7 @@ namespace OCDesign.Samurai
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
         {
             if (!UsableMaterial(passMaterial) || !(renderer is UniversalRenderer)
-                || !TryFeedback(renderingData.cameraData.camera, out _)) return;
+                || !TryFeedback(renderingData.cameraData.camera, out _, out _)) return;
             if (pass == null) Create();
             pass.Setup(passMaterial);
             renderer.EnqueuePass(pass);
@@ -47,12 +47,13 @@ namespace OCDesign.Samurai
         static bool UsableMaterial(Material material) => material != null
             && material.shader != null && material.shader.isSupported && material.passCount > 0;
 
-        static bool TryFeedback(Camera camera, out SamuraiCombatCameraFeedback feedback)
+        static bool TryFeedback(Camera camera, out SamuraiCombatCameraFeedback feedback, out Vector3 hitBlur)
         {
             feedback = null;
-            return Application.isPlaying && camera != null && camera.cameraType == CameraType.Game
-                && camera.TryGetComponent(out feedback) && feedback.isActiveAndEnabled
-                && Finite(feedback.HeatDistortionStrength) && feedback.HeatDistortionStrength > .0001f;
+            hitBlur = default;
+            if (!Application.isPlaying || camera == null || camera.cameraType != CameraType.Game
+                || !camera.TryGetComponent(out feedback) || !feedback.isActiveAndEnabled) return false;
+            return feedback.TryGetHitBlur(out hitBlur) || feedback.HeatDistortionStrength > .0001f;
         }
 
         static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
@@ -65,6 +66,7 @@ namespace OCDesign.Samurai
             static readonly int HeatParamsId = Shader.PropertyToID("_HeatParams");
             static readonly int HeatCenterId = Shader.PropertyToID("_HeatCenter");
             static readonly int HeatViewportId = Shader.PropertyToID("_HeatViewport");
+            static readonly int HitBlurId = Shader.PropertyToID("_HitRadialBlur");
             readonly SamuraiRushHeatRendererFeature owner;
             readonly MaterialPropertyBlock properties = new MaterialPropertyBlock();
             Material material;
@@ -87,7 +89,7 @@ namespace OCDesign.Samurai
             public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
             {
                 var cameraData = frameData.Get<UniversalCameraData>();
-                if (!UsableMaterial(material) || !TryFeedback(cameraData.camera, out var feedback)) return;
+                if (!UsableMaterial(material) || !TryFeedback(cameraData.camera, out var feedback, out var hitBlur)) return;
                 var resources = frameData.Get<UniversalResourceData>();
                 if (resources.isActiveTargetBackBuffer) return;
                 TextureHandle destination = resources.activeColorTexture;
@@ -118,6 +120,7 @@ namespace OCDesign.Samurai
                     data.destination = destination;
                     data.material = material;
                     data.properties = properties;
+                    data.hitBlur = hitBlur;
                     data.owner = owner;
                     data.frame = Time.frameCount;
                     data.cameraId = EntityId.ToULong(cameraData.camera.GetEntityId());
@@ -148,6 +151,11 @@ namespace OCDesign.Samurai
                 data.properties.SetVector(HeatParamsId, data.heat);
                 data.properties.SetVector(HeatCenterId, data.center);
                 data.properties.SetVector(HeatViewportId, data.viewport);
+                // The shader removes the source scale/bias before measuring distance in destination UVs.
+                Vector4 blur = data.hitBlur;
+                if (context.GetTextureUVOrigin(data.destination) == TextureUVOrigin.TopLeft)
+                    blur.y = 1f - blur.y;
+                data.properties.SetVector(HitBlurId, blur);
                 context.cmd.DrawProcedural(Matrix4x4.identity, data.material, 0,
                     MeshTopology.Triangles, 3, 1, data.properties);
                 if (data.owner != null)
@@ -166,6 +174,7 @@ namespace OCDesign.Samurai
                 public MaterialPropertyBlock properties;
                 public SamuraiRushHeatRendererFeature owner;
                 public Vector4 heat, center, viewport;
+                public Vector3 hitBlur;
                 public int frame;
                 public ulong cameraId;
             }

@@ -15,6 +15,8 @@ namespace OCDesign.Samurai
         public sealed class AttackProfile
         {
             public SamuraiActionDefinition attack;
+            [Tooltip("按每段伤害窗口采样。动作留空时作为本武器的通用挥击。")]
+            public bool useDamageWindows;
             public Vector2 emissionWindow = new Vector2(.20f, .45f);
             [Range(.04f, .3f)] public float lifetime = .10f;
             [Range(0f, 2f)] public float strength = 1f;
@@ -56,6 +58,7 @@ namespace OCDesign.Samurai
         Vector3 previousRoot, previousTip, previousActorPosition;
         float clock, previousClock, previousProgress, previousAnimatorProgress;
         int previousSerial;
+        int lastStroke = -1;
         bool hasPrevious;
         float arcReach, tailDuration, fringeReach;
 
@@ -102,9 +105,14 @@ namespace OCDesign.Samurai
         AttackProfile FindProfile(SamuraiActionDefinition definition)
         {
             if (definition == null || profiles == null) return null;
+            AttackProfile fallback = null;
             foreach (AttackProfile entry in profiles)
-                if (entry != null && entry.attack == definition) return entry;
-            return null;
+            {
+                if (entry == null) continue;
+                if (entry.attack == definition) return entry;
+                if (!entry.attack && entry.useDamageWindows) fallback = entry;
+            }
+            return fallback;
         }
 
         bool UsesNormalTrail(SamuraiActionDefinition attack)
@@ -147,12 +155,11 @@ namespace OCDesign.Samurai
 
             SamuraiActionDefinition definition = actor.Actions.ActiveAction;
             AttackProfile profile = FindProfile(definition);
-            if (profile == null || !Finite(profile.emissionWindow.x) || !Finite(profile.emissionWindow.y)
-                || !Finite(profile.lifetime) || !Finite(profile.strength) || !Finite(profile.bladeCoverage))
+            if (profile == null || !Finite(profile.lifetime) || !Finite(profile.strength)
+                || !Finite(profile.bladeCoverage) || profile.strength <= 0f)
             { ClearTrail(); return; }
-            Vector2 window = new Vector2(Mathf.Clamp01(profile.emissionWindow.x),
-                Mathf.Clamp01(profile.emissionWindow.y));
-            if (window.y <= window.x || profile.strength <= 0f)
+            if (!profile.useDamageWindows && (!Finite(profile.emissionWindow.x) || !Finite(profile.emissionWindow.y)
+                || Mathf.Clamp01(profile.emissionWindow.y) <= Mathf.Clamp01(profile.emissionWindow.x)))
             { ClearTrail(); return; }
 
             float progress = actor.Actions.StateNormalizedTime;
@@ -161,7 +168,7 @@ namespace OCDesign.Samurai
                 || !actor.Animation.TryProgress(definition.stateName, out float animatorProgress)
                 || !Finite(animatorProgress))
             { ClearTrail(); return; }
-            Advance(definition, profile, window, progress, animatorProgress,
+            Advance(definition, profile, progress, animatorProgress,
                 actor.Actions.AttackSerial, deltaSeconds);
         }
 
@@ -184,7 +191,7 @@ namespace OCDesign.Samurai
             meshRenderer.enabled = false;
         }
 
-        void Advance(SamuraiActionDefinition definition, AttackProfile profile, Vector2 window,
+        void Advance(SamuraiActionDefinition definition, AttackProfile profile,
             float progress, float animatorProgress, int serial, float deltaSeconds)
         {
             EnsureMesh();
@@ -216,13 +223,28 @@ namespace OCDesign.Samurai
             }
 
             float lifetime = Mathf.Clamp(profile.lifetime, .04f, .3f) * Mathf.Clamp(tailDuration, 1f, 1.6f);
-            float fade = Mathf.Min(EdgeFadeSeconds / definition.Duration, (window.y - window.x) * .25f);
-            if (progress > previousProgress + .000001f && progress >= window.x && previousProgress <= window.y)
+            if (progress > previousProgress + .000001f)
             {
-                float begin = Mathf.Max(previousProgress, window.x);
-                float end = Mathf.Min(progress, window.y);
-                if (end >= begin)
+                int count = profile.useDamageWindows ? definition.DamageWindowCount : 1;
+                for (int i = 0; i < count; i++)
                 {
+                    Vector2 window = profile.emissionWindow;
+                    if (profile.useDamageWindows)
+                    {
+                        window = definition.GetDamageWindow(i);
+                        // Give even a very short contact a readable leading edge, without joining adjacent swings.
+                        float gap = i > 0 ? window.x - definition.GetDamageWindow(i - 1).y : window.x;
+                        window.x -= Mathf.Min(.04f / definition.Duration, Mathf.Max(0f, gap * .5f));
+                    }
+                    if (!Finite(window.x) || !Finite(window.y)) continue;
+                    window.x = Mathf.Clamp01(window.x);
+                    window.y = Mathf.Clamp01(window.y);
+                    if (window.y <= window.x) continue;
+                    float begin = Mathf.Max(previousProgress, window.x);
+                    float end = Mathf.Min(progress, window.y);
+                    if (end < begin) continue;
+                    if (i != lastStroke) { samples.Clear(); lastStroke = i; }
+                    float fade = Mathf.Min(EdgeFadeSeconds / definition.Duration, (window.y - window.x) * .25f);
                     float span = progress - previousProgress;
                     float from = Mathf.Clamp01((begin - previousProgress) / span);
                     float to = Mathf.Clamp01((end - previousProgress) / span);
@@ -315,6 +337,7 @@ namespace OCDesign.Samurai
         public void ClearTrail()
         {
             samples.Clear();
+            lastStroke = -1;
             hasPrevious = false;
             sampledAttack = null;
             clock = previousClock = previousProgress = previousAnimatorProgress = 0f;

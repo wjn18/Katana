@@ -3,6 +3,8 @@ Shader "KatanaDemo/VFX/SamuraiBladeWind"
     Properties
     {
         [NoScaleOffset] _GrainTex ("Flow grain / filaments / erosion", 2D) = "gray" {}
+        [Toggle(_HAMMER_STREAK)] _UseHammerStreak ("Hammer streaks", Float) = 0
+        [NoScaleOffset] _HammerStreakTex ("Hammer streak mask", 2D) = "black" {}
         [HDR] _BodyColor ("Translucent blue", Color) = (0.035, 0.43, 0.84, 0.39)
         [HDR] _EdgeColor ("Cyan edge", Color) = (0.12, 1.65, 2.25, 0.93)
         [HDR] _GoldColor ("Gold highlights", Color) = (2.9, 1.25, 0.16, 1)
@@ -33,11 +35,14 @@ Shader "KatanaDemo/VFX/SamuraiBladeWind"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_instancing
+            #pragma shader_feature_local_fragment _HAMMER_STREAK
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareOpaqueTexture.hlsl"
 
             TEXTURE2D(_GrainTex);
             SAMPLER(sampler_GrainTex);
+            TEXTURE2D(_HammerStreakTex);
+            SAMPLER(sampler_HammerStreakTex);
             CBUFFER_START(UnityPerMaterial)
                 half4 _BodyColor, _EdgeColor, _GoldColor;
                 float _FlowSpeed, _EdgeWidth, _Breakup, _Opacity, _HeatPixels;
@@ -134,6 +139,13 @@ Shader "KatanaDemo/VFX/SamuraiBladeWind"
                 float blue = _BodyColor.a * (0.25 + 0.87 * grain.r + 0.34 * filaments);
                 float cyan = _EdgeColor.a * saturate(edge * 0.94 + halo * 0.21 + filaments * 0.85);
                 float gold = _GoldColor.a * saturate(goldFleck * (edge * 0.92 + filaments * 1.7) + burnRim * 0.82);
+                #if defined(_HAMMER_STREAK)
+                float streak = SAMPLE_TEXTURE2D(_HammerStreakTex, sampler_HammerStreakTex,
+                    float2(saturate(span), age)).a;
+                blue *= 0.52 + 0.48 * streak;
+                cyan = saturate(cyan * 0.68 + streak * 0.84);
+                gold *= 0.54 + 0.46 * streak;
+                #endif
                 float envelope = sqrt(saturate(input.color.a)) * _Opacity;
                 float visibility = silhouette * intact * envelope;
                 // Premultiplied gold over cyan over blue; preserve the gaps between the highlights.

@@ -77,6 +77,7 @@ MonoBehaviour:
   damageEnd: 0.252893
   damageWindows:
   - {x: 0.183471, y: 0.252893}
+  hitRadialBlur: 0.58
   hitSource: 0
   hitRadius: 0
   comboInputStart: 0.035
@@ -106,9 +107,9 @@ MonoBehaviour:
     m_PostInfinity: 2
     m_RotationOrder: 4
   rootMotionDistanceMultiplier: 1
-  stepDistance: 0.9
+  stepDistance: 1.35
   stepStart: 0.04
-  stepEnd: 0.2
+  stepEnd: 0.16
   approachEnabled: 0
   approachStopGap: 0.4
   approachSlowSpeed: 0.25

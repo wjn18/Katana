@@ -138,9 +138,9 @@ MonoBehaviour:
     m_PostInfinity: 2
     m_RotationOrder: 4
   rootMotionDistanceMultiplier: 1
-  stepDistance: 1.05
+  stepDistance: 1.575
   stepStart: 0.03
-  stepEnd: 0.39
+  stepEnd: 0.3
   approachEnabled: 0
   approachStopGap: 0.4
   approachSlowSpeed: 0.25

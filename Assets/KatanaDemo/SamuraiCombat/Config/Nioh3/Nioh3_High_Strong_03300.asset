@@ -77,6 +77,7 @@ MonoBehaviour:
   damageEnd: 0.39639637
   damageWindows:
   - {x: 0.3333333, y: 0.39639637}
+  hitRadialBlur: 0.78
   hitSource: 0
   hitRadius: 0
   comboInputStart: 0.03
