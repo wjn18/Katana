@@ -1,0 +1,91 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1001 &2373316193237157162
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 2121843738771598841, guid: 1eadb094872f4b84ca799232919e5088, type: 3}
+      propertyPath: m_Name
+      value: Elite1_Hunyuan_CombatProportions
+      objectReference: {fileID: 0}
+    - target: {fileID: 6279168264286537599, guid: 1eadb094872f4b84ca799232919e5088, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6279168264286537599, guid: 1eadb094872f4b84ca799232919e5088, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6279168264286537599, guid: 1eadb094872f4b84ca799232919e5088, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6279168264286537599, guid: 1eadb094872f4b84ca799232919e5088, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 6279168264286537599, guid: 1eadb094872f4b84ca799232919e5088, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6279168264286537599, guid: 1eadb094872f4b84ca799232919e5088, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6279168264286537599, guid: 1eadb094872f4b84ca799232919e5088, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6279168264286537599, guid: 1eadb094872f4b84ca799232919e5088, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6279168264286537599, guid: 1eadb094872f4b84ca799232919e5088, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6279168264286537599, guid: 1eadb094872f4b84ca799232919e5088, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8398353340689805860, guid: 1eadb094872f4b84ca799232919e5088, type: 3}
+      propertyPath: m_Mesh
+      value: 
+      objectReference: {fileID: 4300000, guid: b7bb392f6e18f2f4e995d5c9138948c8, type: 2}
+    - target: {fileID: 8398353340689805860, guid: 1eadb094872f4b84ca799232919e5088, type: 3}
+      propertyPath: m_AABB.m_Center.x
+      value: 0.023190945
+      objectReference: {fileID: 0}
+    - target: {fileID: 8398353340689805860, guid: 1eadb094872f4b84ca799232919e5088, type: 3}
+      propertyPath: m_AABB.m_Center.y
+      value: 0.5897356
+      objectReference: {fileID: 0}
+    - target: {fileID: 8398353340689805860, guid: 1eadb094872f4b84ca799232919e5088, type: 3}
+      propertyPath: m_AABB.m_Center.z
+      value: 0.04488939
+      objectReference: {fileID: 0}
+    - target: {fileID: 8398353340689805860, guid: 1eadb094872f4b84ca799232919e5088, type: 3}
+      propertyPath: m_AABB.m_Extent.x
+      value: 0.59817934
+      objectReference: {fileID: 0}
+    - target: {fileID: 8398353340689805860, guid: 1eadb094872f4b84ca799232919e5088, type: 3}
+      propertyPath: m_AABB.m_Extent.y
+      value: 0.76191604
+      objectReference: {fileID: 0}
+    - target: {fileID: 8398353340689805860, guid: 1eadb094872f4b84ca799232919e5088, type: 3}
+      propertyPath: m_AABB.m_Extent.z
+      value: 0.5507464
+      objectReference: {fileID: 0}
+    - target: {fileID: 8628597368724118000, guid: 1eadb094872f4b84ca799232919e5088, type: 3}
+      propertyPath: m_Mesh
+      value: 
+      objectReference: {fileID: 4300000, guid: 29bd158555b107e44b52b903cfbc6cc5, type: 2}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 1eadb094872f4b84ca799232919e5088, type: 3}
