@@ -25,6 +25,9 @@ MonoBehaviour:
   - m_enabled: 0
     m_path: Assets/KatanaDemo/NaginataCombat/Scenes/NaginataThirdPersonCombat.unity
     m_guid: 234d5cfafaa77c248a51a5d29c134696
+  - m_enabled: 1
+    m_path: Assets/KatanaDemo/SamuraiCombat/Scenes/SamuraiCombatDemo_BlenderAssembly.unity
+    m_guid: 1ebe37c4381081b488ea223b8a304924
   m_HasScriptingDefines: 0
   m_ScriptingDefines: []
   m_PlayerSettingsYaml:
