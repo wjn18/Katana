@@ -1200,6 +1200,12 @@ MonoBehaviour:
       reach: 3.080577
       lift: 0
   attackVolumeConfigurationVersion: 2
+  groundWaveMaterial: {fileID: 2100000, guid: fd28c211b6c64802b63d3032304ef562, type: 2}
+  groundWavePhase: 0.554
+  groundWaveYaw: -24
+  groundWaveRadii: {x: 2.4, y: 8.5}
+  groundWaveHalfAngle: 22
+  groundWaveSpeed: 13
   useRootMotion: 1
   rootMotionX:
     serializedVersion: 2

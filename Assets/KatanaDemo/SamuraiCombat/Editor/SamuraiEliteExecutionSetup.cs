@@ -12,6 +12,26 @@ namespace OCDesign.Samurai.EditorTools
     public static partial class SamuraiDownPoseAdaptation
     {
         public const string EliteExecutionFolder=ExecutionFolder+"/Elite1";
+        // A pose drives the body. The prefab owns the rigid hammer, outline and hit points.
+        static bool IsEliteBodyPosePath(string path)
+        {
+            return !path.EndsWith("/EliteHammerGrip",StringComparison.Ordinal) && !path.Contains("/EliteHammerGrip/")
+                && !path.EndsWith("/EliteHammerLeftPalm",StringComparison.Ordinal)
+                && !path.EndsWith("/EliteHammerRightBrace",StringComparison.Ordinal);
+        }
+
+        static Transform[] ElitePoseBones(Animator animator)
+        {
+            return animator.GetComponentsInChildren<Transform>(true)
+                .Where(b=>b!=animator.transform && IsEliteBodyPosePath(AnimationUtility.CalculateTransformPath(b,animator.transform)))
+                .ToArray();
+        }
+
+        static IEnumerable<string> ElitePosePaths(AnimationClip clip)
+        {
+            return AnimationUtility.GetCurveBindings(clip).Select(b=>b.path).Distinct().Where(IsEliteBodyPosePath);
+        }
+
         static AnimationClip EliteRequiredClip(string path)
         {var clip=AssetDatabase.LoadAssetAtPath<AnimationClip>(path);if(clip==null)throw new InvalidOperationException("Missing "+path);return clip;}
         public static void BuildEliteExecutionAssets()
@@ -23,7 +43,7 @@ namespace OCDesign.Samurai.EditorTools
             try
             {
                 var rig=ExecutionSceneClone("Elite1",scene,temp);rig.animator.enabled=false;
-                var bones=rig.animator.GetComponentsInChildren<Transform>(true).Where(b=>b!=rig.animator.transform).ToArray();var skin=new SkinSampler(rig.gameObject,rig.animator);
+                var bones=ElitePoseBones(rig.animator);var skin=new SkinSampler(rig.gameObject,rig.animator);
                 for(int index=0;index<2;index++)for(int branch=0;branch<2;branch++)
                 {
                     string code=index==0?"09600":"09702",suffix=branch==0?"Healthy":"LowHealth";
@@ -54,7 +74,7 @@ namespace OCDesign.Samurai.EditorTools
             if(AssetDatabase.LoadAssetAtPath<SamuraiExecutionPoseClip>(path+"Pose.asset")!=null)return;
             var pose=ScriptableObject.CreateInstance<SamuraiExecutionPoseClip>();pose.name=name+"Pose";pose.duration=clip.length;
             pose.referenceVisualScale=rig.animator.transform.lossyScale.y;pose.groundContactY=ElitePreviewGroundY;
-            pose.tracks=AnimationUtility.GetCurveBindings(clip).Select(b=>b.path).Distinct().Select(p=>new SamuraiExecutionPoseClip.Track{path=p,curves=TransformProperties.Select(n=>AnimationUtility.GetEditorCurve(clip,EditorCurveBinding.FloatCurve(p,typeof(Transform),n))).ToArray()}).ToArray();
+            pose.tracks=ElitePosePaths(clip).Select(p=>new SamuraiExecutionPoseClip.Track{path=p,curves=TransformProperties.Select(n=>AnimationUtility.GetEditorCurve(clip,EditorCurveBinding.FloatCurve(p,typeof(Transform),n))).ToArray()}).ToArray();
             var sampler=new EVGenericSampler(rig.animator,clip);int count=Mathf.CeilToInt(clip.length*240);var heights=new float[count+1];
             for(int i=0;i<=count;i++){sampler.At(clip.length*i/count);heights[i]=ElitePreviewGroundY-skin.Minimum(5);}
             pose.groundLift=Curve(heights,clip.length);AssetDatabase.CreateAsset(pose,path+"Pose.asset");AssetDatabase.SaveAssetIfDirty(pose);

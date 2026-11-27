@@ -64,7 +64,7 @@ namespace OCDesign.Samurai.EditorTools
                     var saved=AssetDatabase.LoadAssetAtPath<AnimationClip>(deathPath);
                     ECPreciseDeathGrounding(saved,rig.animator.humanScale*rig.animator.transform.lossyScale.y);
                 }
-                var bones=rig.animator.GetComponentsInChildren<Transform>(true).Where(t=>t!=rig.animator.transform).ToArray();
+                var bones=ElitePoseBones(rig.animator);
                 for(int branch=0;branch<2;branch++)
                 {
                     string suffix=branch==0?"Healthy":"LowHealth",name="Elite1_LeftGetup"+suffix,path=EliteContinuityFolder+"/"+name;
@@ -105,7 +105,7 @@ namespace OCDesign.Samurai.EditorTools
                     if(AssetDatabase.LoadAssetAtPath<SamuraiExecutionPoseClip>(path+"Pose.asset")!=null)continue;
                     var clip=AssetDatabase.LoadAssetAtPath<AnimationClip>(path+".anim");
                     var pose=ScriptableObject.CreateInstance<SamuraiExecutionPoseClip>();pose.name=name+"Pose";pose.duration=duration;pose.referenceVisualScale=rig.animator.transform.lossyScale.y;pose.groundContactY=-.015f;
-                    pose.tracks=AnimationUtility.GetCurveBindings(clip).Select(b=>b.path).Distinct().Select(p=>new SamuraiExecutionPoseClip.Track{path=p,curves=TransformProperties.Select(n=>AnimationUtility.GetEditorCurve(clip,EditorCurveBinding.FloatCurve(p,typeof(Transform),n))).ToArray()}).ToArray();
+                    pose.tracks=ElitePosePaths(clip).Select(p=>new SamuraiExecutionPoseClip.Track{path=p,curves=TransformProperties.Select(n=>AnimationUtility.GetEditorCurve(clip,EditorCurveBinding.FloatCurve(p,typeof(Transform),n))).ToArray()}).ToArray();
                     int samples=Mathf.CeilToInt(duration*240);var heights=new float[samples+1];var sampler=new EVGenericSampler(rig.animator,clip);
                     for(int i=0;i<=samples;i++){sampler.At(duration*i/samples);heights[i]=pose.groundContactY-skin.Minimum(5);}
                     pose.groundLift=Curve(heights,duration);AssetDatabase.CreateAsset(pose,path+"Pose.asset");AssetDatabase.SaveAssetIfDirty(pose);
@@ -124,7 +124,7 @@ namespace OCDesign.Samurai.EditorTools
                     temp.Add(EVBake("Elite1_CorpseRest",bones,rig.animator,frames,duration,EliteContinuityFolder));
                     var clip=AssetDatabase.LoadAssetAtPath<AnimationClip>(EliteContinuityFolder+"/Elite1_CorpseRest.anim");
                     var pose=ScriptableObject.CreateInstance<SamuraiExecutionPoseClip>();pose.name="Elite1_CorpseRestPose";pose.duration=duration;pose.referenceVisualScale=rig.animator.transform.lossyScale.y;pose.groundContactY=-.015f;
-                    pose.tracks=AnimationUtility.GetCurveBindings(clip).Select(b=>b.path).Distinct().Select(p=>new SamuraiExecutionPoseClip.Track{path=p,curves=TransformProperties.Select(n=>AnimationUtility.GetEditorCurve(clip,EditorCurveBinding.FloatCurve(p,typeof(Transform),n))).ToArray()}).ToArray();
+                    pose.tracks=ElitePosePaths(clip).Select(p=>new SamuraiExecutionPoseClip.Track{path=p,curves=TransformProperties.Select(n=>AnimationUtility.GetEditorCurve(clip,EditorCurveBinding.FloatCurve(p,typeof(Transform),n))).ToArray()}).ToArray();
                     var sampler=new EVGenericSampler(rig.animator,clip);var lifts=new float[193];
                     for(int f=0;f<lifts.Length;f++){sampler.At(duration*f/(lifts.Length-1));lifts[f]=pose.groundContactY-skin.Minimum(5);}
                     pose.groundLift=Curve(lifts,duration);AssetDatabase.CreateAsset(pose,EliteContinuityFolder+"/Elite1_CorpseRestPose.asset");AssetDatabase.SaveAssetIfDirty(pose);

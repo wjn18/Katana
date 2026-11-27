@@ -1,0 +1,8 @@
+fileFormatVersion: 2
+guid: 10c0d04140153e0499d352640a36f73d
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 4300000
+  userData: '{"owner":"ComicOutlineHullFactory","version":1,"sourceFingerprint":"6F87A4655C27BB5F771B7D1D719CAC7D01AC32CFCF1C3408071C0253AD5A80E8","diagnostics":{"sourceName":"Elite1_Tripo_Compatible","sourceGuid":"b3d6ccdef7018024ea431fe3b3ca4aec","sourceLocalFileId":4300000,"sourceFingerprint":"6F87A4655C27BB5F771B7D1D719CAC7D01AC32CFCF1C3408071C0253AD5A80E8","outlineAssetPath":"Assets/KatanaDemo/Characters/Elite1/Models/TripoOutlines/b3d6ccdef7018024ea431fe3b3ca4aec_4300000.asset","reusedCache":false,"vertexCount":63525,"triangleCount":21175,"positionGroups":10678,"coincidentPositionGroups":10678,"compatibleGroups":10678,"joinedGroups":10678,"joinedVertices":63525,"sourceNormalSplitGroups":46,"weightSplitPositionGroups":0,"fallbackNormalGroups":0,"degenerateTriangles":0,"skippedNonTriangleSubmeshes":0,"changedNormalVertices":5915,"blendShapeCount":0,"positionTolerance":0.000002359535073992447}}'
+  assetBundleName: 
+  assetBundleVariant: 

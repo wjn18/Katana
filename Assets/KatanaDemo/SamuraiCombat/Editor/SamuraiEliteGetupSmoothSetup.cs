@@ -33,7 +33,7 @@ namespace OCDesign.Samurai.EditorTools
             try
             {
                 var rig=ExecutionSceneClone("Elite1",scene,temporary);var skin=new SkinSampler(rig.gameObject,rig.animator);
-                var bones=rig.animator.GetComponentsInChildren<Transform>(true).Where(b=>b!=rig.animator.transform).ToArray();
+                var bones=ElitePoseBones(rig.animator);
                 var profile=rig.gameObject.GetComponent<SamuraiCombatant>().Profile;
                 foreach(bool healthy in new[]{true,false})
                 {
