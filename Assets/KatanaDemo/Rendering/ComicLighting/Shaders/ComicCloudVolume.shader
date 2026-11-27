@@ -49,6 +49,7 @@ Shader "OC Design/Comic Lighting/Cloud Volume"
             #pragma vertex CloudVolumeVertex
             #pragma fragment CloudVolumeFragment
             #pragma multi_compile_instancing
+            #pragma multi_compile_fog
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
@@ -343,7 +344,9 @@ Shader "OC Design/Comic Lighting/Cloud Volume"
                     float paintVisibility = smoothstep(0.08, 0.30, accumulatedAlpha);
                     straightColor *= 1.0 + paintTone * _SurfaceBrushStrength * paintVisibility;
                 }
-                return half4(straightColor * _Exposure, accumulatedAlpha);
+                // Use the visible painted surface, since the back of the volume box is farther away.
+                half fog = ComputeFogFactor(TransformObjectToHClip(paintAnchorOS).z);
+                return half4(MixFog(straightColor * _Exposure, (float)fog), accumulatedAlpha);
             }
             ENDHLSL
         }

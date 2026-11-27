@@ -4532,7 +4532,7 @@ Material:
     m_Ints: []
     m_Floats:
     - _AlphaClip: 0
-    - _Cull: 2
+    - _Cull: 0
     - _Cutoff: 0.5
     - _Feather: 0.025
     - _GardenMoss: 0
@@ -27906,7 +27906,7 @@ Material:
     m_Ints: []
     m_Floats:
     - _AlphaClip: 0
-    - _Cull: 2
+    - _Cull: 0
     - _Cutoff: 0.5
     - _Feather: 0.025
     - _GardenMoss: 0

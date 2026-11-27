@@ -2,10 +2,12 @@ Shader "OC Design/Comic Lighting/Mountain Flow Water"
 {
     Properties
     {
+        [Toggle(_PAINTED_CURRENT)] _PaintedCurrent("Painted current and spray", Float) = 0
+        [NoScaleOffset] _FlowPigment("Currents, threads, foam and vapour", 2D) = "gray" {}
         [MainColor] _BaseColor("Sunlit water", Color) = (0.30, 0.46, 0.43, 1)
         _ShadowColor("Shaded water", Color) = (0.16, 0.29, 0.34, 1)
         _FoamColor("Paper white foam", Color) = (0.89, 0.93, 0.86, 1)
-        [Enum(Channel,0,Waterfall,1,Foam,2)] _FlowType("Flow surface", Float) = 0
+        [Enum(Channel,0,Waterfall,1,Foam,2,Mist,3)] _FlowType("Flow surface", Float) = 0
         _FlowSpeed("Downstream speed, metres per second", Range(0,12)) = 1.6
         _Opacity("Blended foam opacity", Range(0,1)) = 1
         _FoamStrength("Foam coverage", Range(0,1)) = 0.65
@@ -33,6 +35,8 @@ Shader "OC Design/Comic Lighting/Mountain Flow Water"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
+        TEXTURE2D(_FlowPigment);
+        SAMPLER(sampler_FlowPigment);
 
         CBUFFER_START(UnityPerMaterial)
             half4 _BaseColor;
@@ -62,6 +66,7 @@ Shader "OC Design/Comic Lighting/Mountain Flow Water"
             float3 normalOS : NORMAL;
             // U crosses the ribbon from 0 to 1. V is accumulated downstream metres.
             float2 uv : TEXCOORD0;
+            float4 reach : TEXCOORD1;
             UNITY_VERTEX_INPUT_INSTANCE_ID
         };
 
@@ -71,6 +76,7 @@ Shader "OC Design/Comic Lighting/Mountain Flow Water"
             float3 positionWS : TEXCOORD0;
             half3 normalWS : TEXCOORD1;
             float2 uv : TEXCOORD2;
+            float4 reach : TEXCOORD3;
             UNITY_VERTEX_INPUT_INSTANCE_ID
             UNITY_VERTEX_OUTPUT_STEREO
         };
@@ -86,6 +92,7 @@ Shader "OC Design/Comic Lighting/Mountain Flow Water"
             output.positionWS = position.positionWS;
             output.normalWS = TransformObjectToWorldNormal(input.normalOS);
             output.uv = input.uv;
+            output.reach = input.reach;
             return output;
         }
 
@@ -183,6 +190,74 @@ Shader "OC Design/Comic Lighting/Mountain Flow Water"
             float lightBand = smoothstep(_Threshold - softness, _Threshold + softness,
                 dot(normal, sun.direction));
             float lit = lightBand * lerp(1.0, sun.shadowAttenuation, _ShadowStrength);
+            #if defined(_PAINTED_CURRENT)
+                float u=input.uv.x, v=input.uv.y, time=_Time.y;
+                float detail=1-smoothstep(_DetailNear, max(_DetailFar,_DetailNear+1), distance(input.positionWS,_WorldSpaceCameraPos));
+                half3 darkWater=lerp(_ShadowColor.rgb,_BaseColor.rgb,lit);
+                half3 white=lerp(_FoamColor.rgb*.77,_FoamColor.rgb,lit);
+                float alpha=1;
+                half3 result;
+                if (_FlowType < 1.5)
+                {
+                    // Profiles meet continuously at every mesh boundary. The slow and fast
+                    // fields advect independently so their phases never stretch over time.
+                    float fall=input.reach.x, pool=input.reach.y, impact=input.reach.z;
+                    float width=max(1.0,input.reach.w);
+                    float speed=_FlowSpeed;
+                    float bank=1-smoothstep(.012,.26,min(u,1-u));
+                    float crossStream=(u-.5)*width;
+                    float2 flowUV=float2(crossStream*.17 + .035*sin(v*.39), (v-time*speed)*.14);
+                    half4 current=SAMPLE_TEXTURE2D(_FlowPigment,sampler_FlowPigment,flowUV);
+                    half4 sheet=SAMPLE_TEXTURE2D(_FlowPigment,sampler_FlowPigment,
+                        float2(u*1.65+.064*sin(v*.40)+.039*current.r,(v-time*speed*4.3)*.115));
+                    float2 churnUV=float2(crossStream*.31, v*.38-time*speed*.24);
+                    half4 churn=SAMPLE_TEXTURE2D(_FlowPigment,sampler_FlowPigment,churnUV+.25*current.ra);
+                    half4 spume=SAMPLE_TEXTURE2D(_FlowPigment,sampler_FlowPigment,
+                        float2(crossStream*.72+.26*churn.a, v*.64-time*speed*.73+.21*current.r));
+                    float ripple=WaterBand(v*.74-time*speed*.53+.34*current.r+.12*sin(crossStream*2),.064);
+                    float crest=ripple*smoothstep(.43,.68,current.a);
+                    float strands=lerp(.21,sheet.g,detail);
+                    float veil=smoothstep(.24,.73,spume.a*.73+sheet.r*.27);
+                    float sheetWhite=.13+(.25+.33*veil)*strands
+                        +.26*smoothstep(.37,.79,sheet.r)+.20*veil;
+                    float bankFoam=bank*(.05+.26*current.g)*smoothstep(.24,.64,current.a);
+                    float pockets=smoothstep(.34,.67,churn.a*.60+spume.a*.40);
+                    float froth=impact*(.12+.43*pockets+.25*churn.b*pockets
+                                      +.19*spume.g*smoothstep(.34,.58,current.r));
+                    float foam=saturate(lerp(bankFoam+detail*(.22*crest+.075*current.g)*(1-.45*pool),
+                                        sheetWhite,fall)+froth);
+                    half3 shallow=darkWater*half3(1.12,1.07,.97)+half3(.018,.024,.012);
+                    half3 body=lerp(darkWater,shallow,bank*(.50+.50*current.a));
+                    body*=1+detail*((current.r-.5)*.29+.08*churn.a);
+                    float grazing=1-saturate(abs(dot(normal,GetWorldSpaceNormalizeViewDir(input.positionWS))));
+                    body+=half3(.034,.047,.052)*grazing*grazing*(1-fall)*(.4+.6*current.a);
+                    result=lerp(body,white,foam);
+                }
+                else
+                {
+                    bool mist=_FlowType>2.5;
+                    float2 uv=mist?float2(u*.94+time*.026,v*.30-time*.095):
+                                   float2(u*.78+v*.07,(v-time*_FlowSpeed)*.39);
+                    half4 eddy=SAMPLE_TEXTURE2D(_FlowPigment,sampler_FlowPigment,uv);
+                    half4 spray=SAMPLE_TEXTURE2D(_FlowPigment,sampler_FlowPigment,
+                        uv*float2(1.78,1.27)+float2(.41+eddy.a*.22,.16-time*.043));
+                    float rim=smoothstep(.0,.20,min(u,1-u));
+                    alpha=_Opacity*rim*(mist?smoothstep(.28,.72,eddy.a*.64+spray.a*.36):
+                            (.07+.33*eddy.b+.38*spray.g)*smoothstep(.28,.69,eddy.a*.6+spray.a*.4));
+                    if (_FlowLength>.01)
+                    {
+                        float feather=min(.72,_FlowLength*.22);
+                        alpha*=smoothstep(0,feather,v)*smoothstep(0,feather,_FlowLength-v);
+                    }
+                    if (_SoftIntersection>.001)
+                    {
+                        float behind=LinearEyeDepth(SampleSceneDepth(GetNormalizedScreenSpaceUV(input.positionCS)),_ZBufferParams);
+                        alpha*=saturate((behind+TransformWorldToView(input.positionWS).z)/_SoftIntersection);
+                    }
+                    result=lerp(darkWater,white,mist?.82:.76+.22*eddy.a);
+                }
+                return half4(MixFog(result,ComputeFogFactor(TransformWorldToHClip(input.positionWS).z)),alpha);
+            #else
             float foam, tone, alpha;
             FlowPattern(input, foam, tone, alpha);
             half3 water = lerp(_ShadowColor.rgb, _BaseColor.rgb, lit) * tone;
@@ -190,6 +265,7 @@ Shader "OC Design/Comic Lighting/Mountain Flow Water"
             half3 color = lerp(water, whitePigment, saturate(foam));
             float fog = ComputeFogFactor(TransformWorldToHClip(input.positionWS).z);
             return half4(MixFog(color, fog), alpha);
+            #endif
         }
         ENDHLSL
 
@@ -203,6 +279,7 @@ Shader "OC Design/Comic Lighting/Mountain Flow Water"
             #pragma target 3.5
             #pragma vertex WaterVertex
             #pragma fragment WaterFragment
+            #pragma shader_feature_local_fragment _PAINTED_CURRENT
             #pragma multi_compile_instancing
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH

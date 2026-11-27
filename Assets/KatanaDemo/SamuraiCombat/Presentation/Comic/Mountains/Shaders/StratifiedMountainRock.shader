@@ -2,6 +2,11 @@ Shader "OC Design/Comic Lighting/Stratified Mountain Rock"
 {
     Properties
     {
+        [Toggle(_NATURAL_ROCK)] _NaturalRock("Fractured rock detail", Float) = 0
+        [NoScaleOffset] _RockPigment("Mineral and fissure masks", 2D) = "gray" {}
+        _RockFrequency("Rock pattern repeats per metre", Float) = 0.5
+        _RockFinish("Rock pigment strength", Range(0, 1.5)) = 1
+        _RockLichen("Lichen on upward planes", Range(0,1)) = 0.4
         [Header(Stratified rock)]
         _MossColor("Vegetation sunlit", Color) = (0.44, 0.53, 0.43, 1)
         _MossShadowColor("Vegetation shadow", Color) = (0.28, 0.39, 0.36, 1)
@@ -46,6 +51,9 @@ Shader "OC Design/Comic Lighting/Stratified Mountain Rock"
 
         CBUFFER_START(UnityPerMaterial)
             float4 _BaseMap_ST;
+            float _RockFrequency;
+            float _RockFinish;
+            float _RockLichen;
             half4 _BaseColor;
             half4 _ShadowColor;
             float _TextureStrength;
@@ -72,6 +80,10 @@ Shader "OC Design/Comic Lighting/Stratified Mountain Rock"
             float _ErosionStrength;
 
         CBUFFER_END
+
+        #if defined(_NATURAL_ROCK)
+        #include "Assets/KatanaDemo/SamuraiCombat/Presentation/Comic/Mountains/Shaders/NaturalRockPigment.hlsl"
+        #endif
 
         struct ComicAttributes
         {
@@ -201,6 +213,16 @@ Shader "OC Design/Comic Lighting/Stratified Mountain Rock"
             MountainPalette(input.positionWS, normalWS, mountainLit, mountainShade, surfaceTone);
             half3 palette = lerp(mountainShade, mountainLit, weight);
             half3 color = textureColor * palette * surfaceTone;
+            #if defined(_NATURAL_ROCK)
+                // The green summit textures describe the existing playable lawns.
+                float lawn = smoothstep(.04, .26, texel.g-texel.b) * _TextureStrength
+                           * smoothstep(.38, .84, normalWS.y);
+                color = NaturalRock(color, input.positionWS, normalWS, 1 - lawn);
+                float cliff = 1 - smoothstep(.40, .89, normalWS.y);
+                color *= 1 + cliff*(1-lawn)*_RockFinish*.16*dot(normalWS, normalize(half3(-.7,.3,.55)));
+            #endif
+            AmbientOcclusionFactor ao = GetScreenSpaceAmbientOcclusion(GetNormalizedScreenSpaceUV(input.positionCS));
+            color *= lerp(ao.indirectAmbientOcclusion, ao.directAmbientOcclusion, weight);
             color *= lerp(half3(1,1,1), sun.color, _LightColorInfluence * weight);
             float paper = ComicNoise(input.positionWS * _PaperScale);
             color *= 1.0 + (paper - 0.5) * _PaperStrength * 2.0;
@@ -223,6 +245,8 @@ Shader "OC Design/Comic Lighting/Stratified Mountain Rock"
             #pragma target 3.5
             #pragma vertex ComicVertex
             #pragma fragment ComicFragment
+            #pragma shader_feature_local_fragment _NATURAL_ROCK
+            #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
             #pragma multi_compile_instancing
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
@@ -248,6 +272,7 @@ Shader "OC Design/Comic Lighting/Stratified Mountain Rock"
             #pragma target 3.5
             #pragma vertex ComicVertex
             #pragma fragment ComicForegroundFragment
+            #pragma shader_feature_local_fragment _NATURAL_ROCK
             #pragma multi_compile_instancing
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH

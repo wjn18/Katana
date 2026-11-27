@@ -2,6 +2,16 @@ Shader "OC Design/Comic Lighting/Surface"
 {
     Properties
     {
+        [Toggle(_NATURAL_ROCK)] _NaturalRock("Fractured rock detail", Float) = 0
+        [NoScaleOffset] _RockPigment("Mineral and fissure masks", 2D) = "gray" {}
+        _RockFrequency("Rock pattern repeats per metre", Float) = 0.5
+        _RockFinish("Rock pigment strength", Range(0, 1.5)) = 1
+        _RockLichen("Lichen on upward planes", Range(0,1)) = 0.4
+        [Toggle] _WetRiverStone("Use baked river waterline", Float) = 0
+        [Toggle(_COURTYARD_CRAFT)] _CourtyardCraft("Fitted craft grain", Float) = 0
+        [NoScaleOffset] _CraftPigment("Cedar, cuts, paper and patina", 2D) = "gray" {}
+        [Enum(Cedar,1,Lacquer,2,Plaster,3,Paper,4,Stone,5,Metal,6,Ceramic,7)] _CraftKind("Craft material", Float) = 1
+        _CraftStrength("Craft detail strength", Range(0,1.5)) = 1
         [MainTexture] _BaseMap("Base texture", 2D) = "white" {}
         [MainColor] _BaseColor("Sunlit palette", Color) = (0.91, 0.86, 0.76, 1)
         _ShadowColor("Shadow palette", Color) = (0.17, 0.29, 0.43, 1)
@@ -14,7 +24,12 @@ Shader "OC Design/Comic Lighting/Surface"
         _PaperScale("Variation scale per metre", Range(0.1, 8)) = 1
         _PavingStrength("Broad stone paving seams", Range(0, 1)) = 0
         _PavingWobble("Paving line variation (metres)", Range(0, 0.02)) = 0.008
+        [Toggle(_COURTYARD_FLAGSTONES)] _CourtyardFlagstones("World-aligned flagstones", Float) = 0
         [Toggle(_ALPHATEST_ON)] _AlphaClip("Alpha clipping", Float) = 0
+        [Toggle(_COURTYARD_WIND)] _CourtyardWind("Wind on foliage", Float) = 0
+        _WindBend("Wind bend (metres)", Range(0, 0.3)) = 0.1
+        _WindFlutter("Tip flutter (metres)", Range(0, 0.06)) = 0.015
+        _PlayerGrassWind("Player wind on grass", Range(0, 1)) = 0
         _Cutoff("Alpha cutoff", Range(0, 1)) = 0.5
         [Enum(UnityEngine.Rendering.CullMode)] _Cull("Cull", Float) = 2
         [HideInInspector] _SamuraiOcclusionFade("Samurai occluder fade", Float) = 0
@@ -44,6 +59,12 @@ Shader "OC Design/Comic Lighting/Surface"
 
         CBUFFER_START(UnityPerMaterial)
             float4 _BaseMap_ST;
+            float _RockFrequency;
+            float _RockFinish;
+            float _RockLichen;
+            float _WetRiverStone;
+            float _CraftKind;
+            float _CraftStrength;
             half4 _BaseColor;
             half4 _ShadowColor;
             float _TextureStrength;
@@ -58,6 +79,9 @@ Shader "OC Design/Comic Lighting/Surface"
             float _AlphaClip;
             float _Cutoff;
             float _Cull;
+            float _WindBend;
+            float _WindFlutter;
+            float _PlayerGrassWind;
             float _SamuraiOcclusionFade;
             float4 _GardenMossAnchor;
             float _GardenMossBakedProjection;
@@ -68,12 +92,62 @@ Shader "OC Design/Comic Lighting/Surface"
             float4 _TempleAnchor;
         CBUFFER_END
 
+        float4 _SamuraiGrassWindOrigin; // World-space foot position, inverse horizontal radius.
+        float4 _SamuraiGrassWindBend;   // Horizontal displacement (XZ) and downward flex.
+
+        #if defined(_COURTYARD_WIND)
+        float4 _SamuraiGrassSwingSettings; // Active segments, inverse radius squared, max tip bend.
+        float4 _SamuraiGrassSwingBounds;   // Min and max XZ for the entire wake.
+        float4 _SamuraiGrassSwingFrom[6];  // Start in world space and inverse segment length.
+        float4 _SamuraiGrassSwingDelta[6]; // Segment in world space and current strength.
+
+        float3 GrassSwingBend(float3 p, float3 walking)
+        {
+            float3 sum = 0.0;
+            float weights = 0.0, peak = 0.0;
+            for (int i = 0; i < (int)_SamuraiGrassSwingSettings.x; ++i)
+            {
+                float4 start = _SamuraiGrassSwingFrom[i], segment = _SamuraiGrassSwingDelta[i];
+                float3 direction = segment.xyz * start.w;
+                float3 offset = p - start.xyz;
+                offset -= segment.xyz * saturate(dot(offset, direction) * start.w);
+                float xz2 = dot(offset.xz, offset.xz);
+                float d2 = xz2 + 0.55 * offset.y * offset.y;
+                float strength = segment.w * (1.0 - smoothstep(0.0, 1.0, d2 * _SamuraiGrassSwingSettings.y));
+                // A low descending blade fans grass out from its path. A rising blade draws it up slightly.
+                float2 outward = offset.xz * rsqrt(max(0.06, xz2));
+                float down = saturate(-direction.y), up = saturate(direction.y);
+                float2 push = direction.xz + outward * (down - 0.35 * up);
+                float droop = 0.2 * (1.0 - abs(direction.y)) + 0.48 * down - 0.12 * up;
+                float weight = strength * strength;
+                sum += float3(push.x, -droop, push.y) * weight;
+                weights += weight;
+                peak = max(peak, strength);
+            }
+            // Adjacent segments blend without stacking six copies of the same gust.
+            float3 combined = walking + sum * (peak / max(weights, 1e-8));
+            float limit = _SamuraiGrassSwingSettings.z;
+            combined.xz *= min(1.0, limit * rsqrt(max(1e-8, dot(combined.xz, combined.xz))));
+            return combined;
+        }
+        #endif
+
+        #if defined(_NATURAL_ROCK)
+        #include "Assets/KatanaDemo/SamuraiCombat/Presentation/Comic/Mountains/Shaders/NaturalRockPigment.hlsl"
+        #endif
+
         struct ComicAttributes
         {
             float4 positionOS : POSITION;
             float3 normalOS : NORMAL;
             float2 uv : TEXCOORD0;
             float3 mossProjection : TEXCOORD3;
+            #if defined(_COURTYARD_CRAFT)
+                float4 craft : TEXCOORD4;
+            #endif
+            #if defined(_COURTYARD_WIND)
+                half4 windWeights : COLOR;
+            #endif
             UNITY_VERTEX_INPUT_INSTANCE_ID
         };
 
@@ -84,6 +158,9 @@ Shader "OC Design/Comic Lighting/Surface"
             half3 normalWS : TEXCOORD1;
             float2 uv : TEXCOORD2;
             float3 mossProjection : TEXCOORD3;
+            #if defined(_COURTYARD_CRAFT)
+                float4 craft : TEXCOORD4;
+            #endif
             UNITY_VERTEX_INPUT_INSTANCE_ID
             UNITY_VERTEX_OUTPUT_STEREO
         };
@@ -95,11 +172,42 @@ Shader "OC Design/Comic Lighting/Surface"
             UNITY_TRANSFER_INSTANCE_ID(input, output);
             UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
             VertexPositionInputs position = GetVertexPositionInputs(input.positionOS.xyz);
+            #if defined(_COURTYARD_WIND)
+                float3 p = position.positionWS;
+                float time = _Time.y;
+                float phase = dot(p.xz, float2(0.31, 0.16));
+                float gust = 0.66 * sin(time * 1.53 - phase)
+                           + 0.28 * sin(time * 0.82 - phase * 0.56 + 1.8);
+                float flutter = sin(time * 4.15 - phase * 1.9 + input.windWeights.b * 6.283 + p.y * 0.32);
+                float bend = gust * input.windWeights.r * _WindBend;
+                float tip = flutter * input.windWeights.g * _WindFlutter;
+                if (_PlayerGrassWind > 0.0)
+                {
+                    float3 fromFeet = p - _SamuraiGrassWindOrigin.xyz;
+                    float2 radial = fromFeet.xz * _SamuraiGrassWindOrigin.w;
+                    float local = 1.0 - smoothstep(0.0, 1.0, dot(radial, radial));
+                    local *= 1.0 - smoothstep(0.45, 1.05, abs(fromFeet.y - 0.20));
+                    float3 walking = float3(_SamuraiGrassWindBend.x, -_SamuraiGrassWindBend.z, _SamuraiGrassWindBend.y);
+                    float3 offset = walking * local;
+                    UNITY_BRANCH
+                    if (_SamuraiGrassSwingSettings.x > 0.0 && all(p.xz >= _SamuraiGrassSwingBounds.xy)
+                        && all(p.xz <= _SamuraiGrassSwingBounds.zw))
+                        offset = GrassSwingBend(p, offset);
+                    p += offset * (input.windWeights.r * _PlayerGrassWind);
+                }
+                p.xz += float2(0.91, 0.41) * bend + float2(-0.41, 0.91) * tip;
+                p.y += 0.32 * tip - 0.13 * abs(bend);
+                position.positionWS = p;
+                position.positionCS = TransformWorldToHClip(p);
+            #endif
             output.positionCS = position.positionCS;
             output.positionWS = position.positionWS;
             output.normalWS = TransformObjectToWorldNormal(input.normalOS);
             output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
             output.mossProjection = input.mossProjection;
+            #if defined(_COURTYARD_CRAFT)
+                output.craft = input.craft;
+            #endif
             return output;
         }
 
@@ -210,9 +318,17 @@ Shader "OC Design/Comic Lighting/Surface"
                 + (broad - 0.5) * strength * 0.3;
         }
 
+        #if defined(_COURTYARD_CRAFT)
+        #include "CourtyardCraftPigment.hlsl"
+        #endif
+
         half3 ComicLighting(ComicVaryings input)
         {
+            #if defined(_COURTYARD_FLAGSTONES)
+            half4 texel = ComicSample(input.positionWS.xz * _BaseMap_ST.xy + _BaseMap_ST.zw);
+            #else
             half4 texel = ComicSample(input.uv);
+            #endif
             half3 normalWS = NormalizeNormalPerPixel(input.normalWS);
             // Evaluate shadow coordinates per pixel: correct across cascades and
             // the URP screen-space shadow variant, including large ground meshes.
@@ -231,12 +347,24 @@ Shader "OC Design/Comic Lighting/Surface"
                 palette = lerp(palette, moss, GardenMossMask(projection, normalWS.y));
             #endif
             half3 color = textureColor * palette;
+            #if defined(_COURTYARD_CRAFT)
+                color = CourtyardCraftColor(color,input,normalWS);
+            #endif
+            #if defined(_NATURAL_ROCK)
+                color = NaturalRock(color, input.positionWS, normalWS, 1);
+                half wet = _WetRiverStone * (1 - smoothstep(.015,.24,input.mossProjection.x));
+                color *= lerp(half3(1,1,1),half3(.57,.70,.76),wet);
+            #endif
+            AmbientOcclusionFactor ao = GetScreenSpaceAmbientOcclusion(GetNormalizedScreenSpaceUV(input.positionCS));
+            color *= lerp(ao.indirectAmbientOcclusion, ao.directAmbientOcclusion, weight);
             color *= lerp(half3(1,1,1), sun.color, _LightColorInfluence * weight);
             float paper = ComicNoise(input.positionWS * _PaperScale);
             color *= 1.0 + (paper - 0.5) * _PaperStrength * 2.0;
+            #if !defined(_COURTYARD_CRAFT)
             float paving = ComicPavingCoverage(input.positionWS.xz)
                 * smoothstep(0.65, 0.95, normalWS.y) * _PavingStrength;
             color *= 1.0 - 0.12 * paving;
+            #endif
             color *= TempleSurfaceDetail(input.positionWS, normalWS);
             // Fog remains scene-controlled. Material colors are authored as the
             // final palette; this shader intentionally does not add PBR or GI.
@@ -254,6 +382,11 @@ Shader "OC Design/Comic Lighting/Surface"
             #pragma target 3.5
             #pragma vertex ComicVertex
             #pragma fragment ComicFragment
+            #pragma shader_feature_local _COURTYARD_CRAFT
+            #pragma shader_feature_local_fragment _NATURAL_ROCK
+            #pragma shader_feature_local_fragment _COURTYARD_FLAGSTONES
+            #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
+            #pragma shader_feature_local_vertex _COURTYARD_WIND
             #pragma multi_compile_instancing
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
@@ -280,6 +413,10 @@ Shader "OC Design/Comic Lighting/Surface"
             #pragma target 3.5
             #pragma vertex ComicVertex
             #pragma fragment ComicForegroundFragment
+            #pragma shader_feature_local _COURTYARD_CRAFT
+            #pragma shader_feature_local_fragment _NATURAL_ROCK
+            #pragma shader_feature_local_fragment _COURTYARD_FLAGSTONES
+            #pragma shader_feature_local_vertex _COURTYARD_WIND
             #pragma multi_compile_instancing
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
@@ -309,6 +446,7 @@ Shader "OC Design/Comic Lighting/Surface"
             #pragma target 3.5
             #pragma vertex ComicShadowVertex
             #pragma fragment ComicShadowFragment
+            #pragma shader_feature_local_vertex _COURTYARD_WIND
             #pragma multi_compile_instancing
             #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
             #pragma shader_feature_local_fragment _ALPHATEST_ON
@@ -347,6 +485,7 @@ Shader "OC Design/Comic Lighting/Surface"
             #pragma target 3.5
             #pragma vertex ComicVertex
             #pragma fragment ComicDepthFragment
+            #pragma shader_feature_local_vertex _COURTYARD_WIND
             #pragma multi_compile_instancing
             #pragma shader_feature_local_fragment _ALPHATEST_ON
             half ComicDepthFragment(ComicVaryings input) : SV_Target
@@ -369,6 +508,7 @@ Shader "OC Design/Comic Lighting/Surface"
             #pragma target 3.5
             #pragma vertex ComicVertex
             #pragma fragment ComicNormalFragment
+            #pragma shader_feature_local_vertex _COURTYARD_WIND
             #pragma multi_compile_instancing
             #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
             #pragma shader_feature_local_fragment _ALPHATEST_ON

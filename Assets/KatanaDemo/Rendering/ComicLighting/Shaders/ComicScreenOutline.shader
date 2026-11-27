@@ -114,6 +114,7 @@ Shader "Hidden/OC Design/Comic Screen Outline"
             #pragma target 3.5
             #pragma vertex FullscreenVertex
             #pragma fragment OutlineFragment
+            #pragma multi_compile_fog
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
@@ -139,22 +140,31 @@ Shader "Hidden/OC Design/Comic Screen Outline"
                 int2 size = int2(_ComicOutlineMask_TexelSize.zw);
                 float sceneDepth = ComicEyeDepth(LOAD_TEXTURE2D_X(_ComicSceneDepth, pixel).r);
                 float coverage = 0.0;
+                float outlineDepth = _ProjectionParams.z;
                 [loop] for (int y = -extent; y <= extent; y++)
                 {
                     [loop] for (int x = -extent; x <= extent; x++)
                     {
                         float weight = saturate(radius + 0.5 - length(float2(x,y)));
-                        if (weight <= coverage) continue;
+                        if (weight <= 0.0 || weight < coverage) continue;
                         int2 candidate = pixel + int2(x,y);
                         if (any(candidate < 0) || any(candidate >= size)) continue;
                         float2 sampleMask = LOAD_TEXTURE2D_X(_ComicOutlineMask, candidate).rg;
                         if (sampleMask.y <= 0.01) continue;
                         float sourceDepth = sampleMask.x / sampleMask.y;
-                        if (sourceDepth <= sceneDepth + ComicTolerance(sceneDepth))
-                            coverage = max(coverage, weight * sampleMask.y);
+                        float candidateCoverage = weight * sampleMask.y;
+                        if (sourceDepth <= sceneDepth + ComicTolerance(sceneDepth)
+                            && (candidateCoverage > coverage
+                                || (candidateCoverage == coverage && sourceDepth < outlineDepth)))
+                        {
+                            coverage = candidateCoverage;
+                            outlineDepth = sourceDepth;
+                        }
                     }
                 }
-                return half4(_OutlineColor.rgb, _OutlineColor.a * coverage);
+                // The expanded ink belongs to the source, even when drawn over sky.
+                half fog = ComputeFogFactorZ0ToFar(max(outlineDepth - _ProjectionParams.y, 0.0));
+                return half4(MixFog(_OutlineColor.rgb, fog), _OutlineColor.a * coverage);
             }
             ENDHLSL
         }

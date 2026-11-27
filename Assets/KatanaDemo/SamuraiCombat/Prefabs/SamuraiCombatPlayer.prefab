@@ -1957,6 +1957,7 @@ GameObject:
   - component: {fileID: 5741820535586383529}
   - component: {fileID: 4400587795247910638}
   - component: {fileID: 4445680937812345826}
+  - component: {fileID: 6827028794341349293}
   m_Layer: 0
   m_Name: SamuraiCombatPlayer
   m_TagString: Untagged
@@ -1999,7 +2000,7 @@ CharacterController:
   m_Enabled: 1
   serializedVersion: 3
   m_Height: 1.5
-  m_Radius: 0.26
+  m_Radius: 0.31
   m_SlopeLimit: 50
   m_StepOffset: 0.25
   m_SkinWidth: 0.025
@@ -2041,6 +2042,25 @@ MonoBehaviour:
   trainingEnemy: {fileID: 0}
   targetLock: {fileID: 2377014632026894848}
   captureOnStart: 1
+--- !u!114 &6827028794341349293
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5373052838065675670}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a914b5da39e344c6bd386b31ac7252f7, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::OCDesign.Samurai.SamuraiPlayerGrassWind
+  radius: 1.65
+  tipBend: 0.21
+  fullStrengthSpeed: 5
+  releaseSeconds: 0.32
+  attackRadius: 1.45
+  attackTipBend: 0.24
+  attackReleaseSeconds: 0.32
 --- !u!114 &2377014632026894848
 MonoBehaviour:
   m_ObjectHideFlags: 0

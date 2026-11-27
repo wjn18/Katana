@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: CourtyardSky_CloudBackdrop
+  m_Shader: {fileID: 4800000, guid: 9bee4cb2c3c67e642b5d11551383b8ce, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _Exposure: 1
+    - _LightAzimuth: -45
+    - _OpeningArc: 104
+    - _OpeningHeight: 0.08
+    - _OpeningSpread: 0.16
+    - _OpeningStrength: 0.11
+    m_Colors:
+    - _GoldColor: {r: 0.89411765, g: 0.7921569, b: 0.8117647, a: 1}
+    - _HorizonColor: {r: 0.49019608, g: 0.6509804, b: 0.75686276, a: 1}
+    - _LowerColor: {r: 0.6392157, g: 0.7529412, b: 0.8117647, a: 1}
+    - _ZenithColor: {r: 0.13333334, g: 0.28627452, b: 0.4627451, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1
