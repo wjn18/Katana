@@ -20,7 +20,7 @@ Unity 第三人称近战原型，使用 **C# / URP / Blender**，实现架势连
 ## 运行
 
 1. 安装 Git LFS，克隆后执行 `git lfs pull` 拉取模型资源。
-2. 用 Unity Hub 以 **6000.6.5f1** 打开项目，等待依赖还原与导入；Git 包依赖需要访问 GitHub。
+2. 在 Unity Hub 中添加仓库内的 `Katana/` 目录，用 **6000.6.5f1** 打开，等待依赖还原与导入。Git 包依赖需要访问 GitHub。
 3. 打开 `Assets/KatanaDemo/SamuraiCombat/Scenes/SamuraiCombatDemo_BlenderAssembly.unity`，进入 Play 后点击游戏画面。
 
-[操作说明](Assets/KatanaDemo/SamuraiCombat/使用说明.txt) · [架构与扩展](Assets/KatanaDemo/SamuraiCombat/架构与扩展说明.txt) · [巡逻编辑器](Assets/KatanaDemo/SamuraiCombat/巡逻路径编辑器使用说明.txt)
+[操作说明](Katana/Assets/KatanaDemo/SamuraiCombat/使用说明.txt) · [架构与扩展](Katana/Assets/KatanaDemo/SamuraiCombat/架构与扩展说明.txt) · [巡逻编辑器](Katana/Assets/KatanaDemo/SamuraiCombat/巡逻路径编辑器使用说明.txt)

@@ -8,4 +8,4 @@
 *.tga binary
 *.exr binary
 *.unitypackage binary
-Assets/ARPGPack/**/*.fbx filter=lfs diff=lfs merge=lfs -text
+Katana/Assets/ARPGPack/**/*.fbx filter=lfs diff=lfs merge=lfs -text

@@ -1,22 +1,36 @@
 # Unity generated folders
-/[Ll]ibrary/
-/[Tt]emp/
-/[Oo]bj/
-/[Ll]ogs/
-/[Uu]ser[Ss]ettings/
-/[Bb]uild/
-/[Bb]uilds/
-/[Mm]emoryCaptures/
-/[Rr]ecordings/
+/Katana/[Ll]ibrary/
+/Katana/[Tt]emp/
+/Katana/[Oo]bj/
+/Katana/[Ll]ogs/
+/Katana/[Uu]ser[Ss]ettings/
+/Katana/[Bb]uild/
+/Katana/[Bb]uilds/
+/Katana/[Mm]emoryCaptures/
+/Katana/[Rr]ecordings/
 
 # Local validation captures
 /Captures/
 /KatanaCaptures/
+/Katana/Captures/
+/Katana/KatanaCaptures/
+
+# Local production sources and design notes
+/斗笠剑士/
+/锈甲杂兵/
+/镇门鬼将/
+/work/
+/世界观.md
+/武器模型美术标准.md
+/文件分类说明.txt
 
 # IDE and generated solution files
 /.vscode/
 /.vs/
 /.idea/
+/Katana/.vscode/
+/Katana/.vs/
+/Katana/.idea/
 *.csproj
 *.sln
 *.slnx
